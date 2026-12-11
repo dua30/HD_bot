@@ -3,7 +3,7 @@ const { Client } = require("@imvu/client");
 const { Bot } = require("@imvu/bot");
 
 async function startImvuBot() {
-  const e-mail = " Dodo573633 ";
+  const username = " Dodo573633 ";
   const password = " 243655hd ";
   const roomId = " 364696770-7 ";
 
