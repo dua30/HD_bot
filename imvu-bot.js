@@ -3,12 +3,12 @@ const { Client } = require("@imvu/client");
 const { Bot } = require("@imvu/bot");
 
 async function startImvuBot() {
-  const username = process.env.IMVU_USERNAME;
-  const password = process.env.IMVU_PASSWORD;
-  const roomId = process.env.IMVU_ROOM_ID;
-  console.log("Username loaded:", !!Dodo573633);
-console.log("Password loaded:", !!243655hd);
-console.log("Room ID loaded:", !!364696770-7);
+  const username = process.env.Dodo573633;
+  const password = process.env.243655hd;
+  const roomId = process.env.364696770-7;
+  console.log("Username loaded:", !! username);
+console.log("Password loaded:", !! password);
+console.log("Room ID loaded:", !!room_id);
 
   if (!username || !password || !roomId) {
     throw new Error("IMVU settings are missing");
