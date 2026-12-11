@@ -1,0 +1,33 @@
+const express = require("express");
+const fs = require("fs");
+const path = require("path");
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.get("/", (req, res) => {
+  res.send("HD Bot Radio Server is running!");
+});
+
+app.get("/health", (req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.get("/live.mp3", (req, res) => {
+  const musicFile = path.join(__dirname, "music", "current.mp3");
+
+  if (!fs.existsSync(musicFile)) {
+    return res.status(503).send("Music is not ready yet.");
+  }
+
+  res.setHeader("Content-Type", "audio/mpeg");
+  res.setHeader("Cache-Control", "no-cache");
+
+  const stream = fs.createReadStream(musicFile);
+  stream.on("error", () => res.destroy());
+  stream.pipe(res);
+});
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`HD Bot running on port ${PORT}`);
+});
