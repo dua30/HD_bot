@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -39,23 +40,76 @@
 </head>
 <body>
   <h1>🎧 HD BOT DJ</h1>
+
   <div class="card">
     <h2>Live Radio</h2>
     <p id="status">Connecting...</p>
     <audio controls src="/live.mp3"></audio>
   </div>
+
   <div class="card">
     <h2>Song Request</h2>
     <input id="song" placeholder="Enter song name">
+    <input id="url" placeholder="HTTPS direct audio URL">
     <button onclick="requestSong()">Request Song</button>
     <p id="message"></p>
   </div>
+
+  <div class="card">
+    <h2>🎵 Song Queue</h2>
+    <div id="queue">Loading...</div>
+  </div>
+
   <script>
     async function requestSong() {
-      const song = document.getElementById("song").value.trim();
-      if (!song) return;
-      document.getElementById("message").textContent =
-        "Request feature will be connected next.";
+      const title = document.getElementById("song").value.trim();
+      const url = document.getElementById("url").value.trim();
+      const message = document.getElementById("message");
+
+      if (!title || !url) {
+        message.textContent = "Enter song name and audio URL.";
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/requests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, url })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) throw new Error(data.error || "Request failed");
+
+        message.textContent = "Song added to queue!";
+        document.getElementById("song").value = "";
+        document.getElementById("url").value = "";
+        loadQueue();
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    }
+
+    async function loadQueue() {
+      try {
+        const response = await fetch("/api/queue");
+        if (!response.ok) throw new Error("Queue unavailable");
+
+        const songs = await response.json();
+        document.getElementById("queue").innerHTML =
+          songs.length
+            ? songs.map((song, i) => `<p>${i + 1}. ${escapeHTML(song.title)}</p>`).join("")
+            : "Queue is empty.";
+      } catch {
+        document.getElementById("queue").textContent = "Could not load queue.";
+      }
+    }
+
+    function escapeHTML(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
     }
 
     fetch("/health")
@@ -67,6 +121,9 @@
       .catch(() => {
         document.getElementById("status").textContent = "Offline";
       });
+
+    loadQueue();
   </script>
 </body>
-  </html>
+</html>
+
