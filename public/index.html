@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HD Bot DJ Dashboard</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #111827;
+      color: white;
+      text-align: center;
+      padding: 25px;
+    }
+    .card {
+      background: #1f2937;
+      padding: 22px;
+      border-radius: 15px;
+      max-width: 420px;
+      margin: 20px auto;
+    }
+    button {
+      padding: 12px 22px;
+      margin: 6px;
+      border: 0;
+      border-radius: 9px;
+      cursor: pointer;
+      background: #9333ea;
+      color: white;
+    }
+    input {
+      padding: 12px;
+      width: 85%;
+      margin: 8px;
+      border-radius: 8px;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>🎧 HD BOT DJ</h1>
+  <div class="card">
+    <h2>Live Radio</h2>
+    <p id="status">Connecting...</p>
+    <audio controls src="/live.mp3"></audio>
+  </div>
+  <div class="card">
+    <h2>Song Request</h2>
+    <input id="song" placeholder="Enter song name">
+    <button onclick="requestSong()">Request Song</button>
+    <p id="message"></p>
+  </div>
+  <script>
+    async function requestSong() {
+      const song = document.getElementById("song").value.trim();
+      if (!song) return;
+      document.getElementById("message").textContent =
+        "Request feature will be connected next.";
+    }
+
+    fetch("/health")
+      .then(r => r.json())
+      .then(data => {
+        document.getElementById("status").textContent =
+          data.status === "ok" ? "Server Online" : "Offline";
+      })
+      .catch(() => {
+        document.getElementById("status").textContent = "Offline";
+      });
+  </script>
+</body>
+  </html>
