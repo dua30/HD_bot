@@ -20,6 +20,12 @@ app.get("/", (req, res) => {
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });
 });
+app.get("/api/nowplaying", (req, res) => {
+  res.json({
+    nowPlaying: player.getNowPlaying(),
+    queue: player.getQueue()
+  });
+})
 
 app.get("/live.mp3", (req, res) => {
   const musicFile = path.join(__dirname, "music", "current.mp3");
