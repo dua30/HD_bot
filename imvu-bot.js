@@ -1,6 +1,7 @@
 
 const { Client } = require("@imvu/client");
 const { Bot } = require("@imvu/bot");
+const player = require("./music/player");
 
 async function startImvuBot() {
   const username = process.env.IMVU_USERNAME;
@@ -16,7 +17,6 @@ async function startImvuBot() {
   }
 
   const client = new Client();
-
   await client.login(username, password);
 
   console.log("IMVU login successful!");
@@ -27,12 +27,90 @@ async function startImvuBot() {
     return ctx.reply("HD Bot is online! ❤️");
   });
 
+  bot.command("play", {
+    description: "Play a song",
+    usage: "<song name>",
+    sources: ["room"],
+    cooldown: 5000
+  }, async (ctx) => {
+    const query = ctx.argText.trim();
+
+    if (!query) {
+      return ctx.reply("Usage: !play song name");
+    }
+
+    try {
+      const song = await player.addToQueue(
+        query,
+        ctx.author.username
+      );
+
+      await ctx.reply(
+        `Added to queue: ${song.title} - ${song.singer} 🎵`
+      );
+    } catch (error) {
+      console.error("PLAY ERROR:", error);
+      await ctx.reply("Song nahi mila ya music service unavailable hai.");
+    }
+  });
+
+  bot.command("skip", {
+    description: "Skip current song",
+    sources: ["room"],
+    cooldown: 5000
+  }, async (ctx) => {
+    player.skip();
+    await ctx.reply("Skipping song... ⏭️");
+  });
+
+  bot.command("queue", {
+    description: "Show upcoming songs",
+    sources: ["room"],
+    cooldown: 5000
+  }, async (ctx) => {
+    const songs = player.getQueue();
+
+    if (!songs.length) {
+      return ctx.reply("Queue is empty. 🎵");
+    }
+
+    const list = songs
+      .slice(0, 5)
+      .map((song, index) =>
+        `${index + 1}. ${song.title}`
+      )
+      .join(" | ");
+
+    await ctx.reply(`Upcoming songs: ${list}`);
+  });
+
+  bot.command("nowplaying", {
+    description: "Show current song",
+    aliases: ["np"],
+    sources: ["room"],
+    cooldown: 5000
+  }, async (ctx) => {
+    const song = player.getNowPlaying();
+
+    if (!song) {
+      return ctx.reply("Nothing is playing right now.");
+    }
+
+    await ctx.reply(
+      `Now Playing: ${song.title} - ${song.singer} 🎧`
+    );
+  });
+
   bot.on("error", (error, source) => {
     console.error(
       "IMVU error:",
       source?.name,
       error.message
     );
+  });
+
+  bot.on("commandError", (error) => {
+    console.error("COMMAND ERROR:", error);
   });
 
   const { joined, failed } = await bot.joinAll([roomId]);
@@ -48,6 +126,7 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
+
 
 
 
