@@ -8,6 +8,7 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use("/api", require("./queue"));
+const player = require("./music/player");
 app.use(express.static(path.join(__dirname, "public")));
 
 const startImvuBot = require("./imvu-bot");
