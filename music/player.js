@@ -6,8 +6,14 @@ const { PassThrough } = require("stream");
 
 const ffmpeg = require("ffmpeg-static");
 const API_URL = "https://free-music-api2.vercel.app/getSongs";
-
 const playlistFile = path.join(__dirname, "playlist.json");
+
+let queue = readQueue();
+let current = null;
+let processAudio = null;
+let starting = false;
+
+const broadcast = new PassThrough();
 
 function readQueue() {
   try {
@@ -16,13 +22,6 @@ function readQueue() {
     return [];
   }
 }
-
-let queue = readQueue();
-let current = null;
-let processAudio = null;
-let starting = false;
-
-const broadcast = new PassThrough();
 
 function saveQueue() {
   fs.writeFileSync(playlistFile, JSON.stringify(queue, null, 2));
@@ -35,14 +34,20 @@ async function searchSongs(query) {
     throw new Error("Music API unavailable");
   }
 
-  const songs = await response.json();
+  const data = await response.json();
+  const songs = Array.isArray(data)
+    ? data
+    : data.songs || data.data || [];
+
   const q = query.toLowerCase().trim();
 
-  return songs.filter(song =>
-    `${song.songName} ${song.singer || ""}`
-      .toLowerCase()
-      .includes(q)
-  );
+  return songs.filter(song => {
+    return song.songName &&
+      song.url &&
+      `${song.songName} ${song.singer || ""}`
+        .toLowerCase()
+        .includes(q);
+  });
 }
 
 async function addToQueue(query, requestedBy = "Unknown") {
@@ -65,18 +70,18 @@ async function addToQueue(query, requestedBy = "Unknown") {
   queue.push(item);
   saveQueue();
 
-  if (!current && !starting) {
-    playNext();
-  }
+  playNext();
 
   return item;
 }
 
 function playNext() {
-  if (current || starting || !queue.length) return;
+  if (current || processAudio || starting || !queue.length) {
+    return;
+  }
 
   if (!ffmpeg) {
-    console.error("FFmpeg is unavailable");
+    console.error("FFmpeg unavailable");
     return;
   }
 
@@ -92,12 +97,20 @@ function playNext() {
     "-re",
     "-i", song.url,
     "-vn",
+    "-codec:a", "libmp3lame",
+    "-b:a", "128k",
+    "-ar", "44100",
+    "-ac", "2",
     "-f", "mp3",
     "pipe:1"
   ]);
 
   processAudio = child;
-  starting = false;
+
+  child.once("spawn", () => {
+    starting = false;
+    console.log("Now playing:", song.title);
+  });
 
   child.stdout.pipe(broadcast, { end: false });
 
@@ -109,10 +122,14 @@ function playNext() {
     console.error("Player error:", error.message);
   });
 
-  child.on("close", () => {
+  child.on("close", code => {
     if (processAudio === child) {
       processAudio = null;
       current = null;
+      starting = false;
+
+      console.log("Song ended. FFmpeg code:", code);
+
       setImmediate(playNext);
     }
   });
@@ -123,6 +140,7 @@ function skip() {
     processAudio.kill("SIGKILL");
   } else {
     current = null;
+    starting = false;
     playNext();
   }
 }
@@ -138,7 +156,7 @@ function attachStream(res) {
     broadcast.unpipe(res);
   });
 
-  if (!current) playNext();
+  playNext();
 }
 
 function getQueue() {
@@ -158,3 +176,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
+  
