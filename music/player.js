@@ -86,6 +86,7 @@ function playNext() {
   }
 
   const song = queue.shift();
+  console.log("STARTING SONG:", song.title);
   saveQueue();
 
   current = song;
