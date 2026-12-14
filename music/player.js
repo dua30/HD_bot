@@ -114,9 +114,7 @@ async function playSong(song, id) {
   try {
     console.log("STARTING SONG:", song.title);
 
-    // Playback is not enabled until an authorized audio source is configured.
-    throw new Error("Authorized audio source required for playback.");
-  } catch (error) {
+ {
     if (error.name !== "AbortError") {
       console.error("AUDIO STREAM ERROR:", error.message);
     }
