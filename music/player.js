@@ -151,8 +151,8 @@ function playNext() {
     console.error("FFMPEG SPAWN ERROR:", error.message);
   });
 
-  child.on("close", code => {
-    console.log("FFMPEG CLOSED:", code);
+  child.on("close", (code, signal) => {
+  console.log("FFMPEG CLOSED. CODE:", code, "SIGNAL:", signal);
 
     if (processAudio === child) {
       processAudio = null;
