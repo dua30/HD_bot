@@ -1,18 +1,16 @@
 
 const fs = require("fs");
 const path = require("path");
-const { spawn } = require("child_process");
 
-const ffmpeg = require("@ffmpeg-installer/ffmpeg").path;
 const API_URL = "https://free-music-api2.vercel.app/getSongs";
 const playlistFile = path.join(__dirname, "playlist.json");
 
 let queue = readQueue();
 let current = null;
-let processAudio = null;
+let controller = null;
+let listeners = new Set();
 let starting = false;
-
-const listeners = new Set();
+let playbackId = 0;
 
 function readQueue() {
   try {
@@ -31,16 +29,10 @@ async function searchSongs(query) {
   console.log("SEARCHING SONG:", query);
 
   const response = await fetch(API_URL);
-
-  if (!response.ok) {
-    throw new Error("Music API unavailable: " + response.status);
-  }
+  if (!response.ok) throw new Error("Music API unavailable");
 
   const data = await response.json();
-  const songs = Array.isArray(data)
-    ? data
-    : data.songs || data.data || [];
-
+  const songs = Array.isArray(data) ? data : data.songs || data.data || [];
   const q = query.toLowerCase().trim();
 
   return songs.filter(song =>
@@ -54,10 +46,7 @@ async function searchSongs(query) {
 
 async function addToQueue(query, requestedBy = "Unknown") {
   const results = await searchSongs(query);
-
-  if (!results.length) {
-    throw new Error("Song not found");
-  }
+  if (!results.length) throw new Error("Song not found");
 
   const song = results[0];
 
@@ -76,17 +65,71 @@ async function addToQueue(query, requestedBy = "Unknown") {
   console.log("QUEUE LENGTH:", queue.length);
 
   playNext();
-
   return item;
 }
 
-function playNext() {
-  if (current || processAudio || starting || !queue.length) {
-    return;
+function broadcast(chunk) {
+  for (const res of listeners) {
+    if (!res.destroyed && res.writable) {
+      try {
+        res.write(chunk);
+      } catch (error) {
+        listeners.delete(res);
+      }
+    }
   }
+}
 
-  if (!ffmpeg) {
-    console.error("FFMPEG PATH NOT FOUND");
+async function playSong(song, id) {
+  controller = new AbortController();
+
+  try {
+    console.log("STARTING DIRECT MP3:", song.title);
+
+    const response = await fetch(song.url, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      }
+    });
+
+    if (!response.ok || !response.body) {
+      throw new Error("Song audio URL unavailable: " + response.status);
+    }
+
+    console.log("DIRECT MP3 CONNECTED:", song.title);
+
+    const reader = response.body.getReader();
+
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done || id !== playbackId) break;
+
+      const chunk = Buffer.from(value);
+      broadcast(chunk);
+      console.log("AUDIO DATA:", chunk.length, "bytes");
+    }
+
+    if (id === playbackId) {
+      console.log("SONG FINISHED:", song.title);
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      console.error("AUDIO STREAM ERROR:", error.message);
+    }
+  } finally {
+    if (id === playbackId) {
+      current = null;
+      controller = null;
+      starting = false;
+      setImmediate(playNext);
+    }
+  }
+}
+
+function playNext() {
+  if (current || starting || !queue.length || listeners.size === 0) {
     return;
   }
 
@@ -101,71 +144,19 @@ function playNext() {
 
   current = song;
   starting = true;
+  const id = ++playbackId;
 
-  console.log("STARTING SONG:", song.title);
-
-  const child = spawn(ffmpeg, [
-    "-hide_banner",
-    "-loglevel", "error",
-    "-reconnect", "1",
-    "-reconnect_streamed", "1",
-    "-reconnect_delay_max", "5",
-    "-re",
-    "-i", song.url,
-    "-vn",
-    "-codec:a", "libmp3lame",
-    "-b:a", "128k",
-    "-ar", "44100",
-    "-ac", "2",
-    "-f", "mp3",
-    "pipe:1"
-  ]);
-
-  processAudio = child;
-
-  child.once("spawn", () => {
-    starting = false;
-    console.log("FFMPEG STARTED:", song.title);
-  });
-
-  child.stdout.on("data", chunk => {
-    console.log("AUDIO DATA:", chunk.length, "bytes");
-
-    for (const res of listeners) {
-      if (!res.destroyed && res.writable) {
-        try {
-          res.write(chunk);
-        } catch (error) {
-          console.error("STREAM WRITE ERROR:", error.message);
-          listeners.delete(res);
-        }
-      }
-    }
-  });
-
-  child.stderr.on("data", data => {
-    console.error("FFMPEG ERROR:", data.toString());
-  });
-
-  child.on("error", error => {
-    console.error("FFMPEG SPAWN ERROR:", error.message);
-  });
-
-  child.on("close", (code, signal) => {
-  console.log("FFMPEG CLOSED. CODE:", code, "SIGNAL:", signal);
-
-    if (processAudio === child) {
-      processAudio = null;
-      current = null;
-      starting = false;
-      setImmediate(playNext);
-    }
-  });
+  playSong(song, id);
 }
 
 function skip() {
-  if (processAudio) {
-    processAudio.kill("SIGKILL");
+  if (controller) {
+    playbackId++;
+    controller.abort();
+    controller = null;
+    current = null;
+    starting = false;
+    playNext();
   } else {
     current = null;
     starting = false;
@@ -183,7 +174,6 @@ function attachStream(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
 
   res.flushHeaders();
-
   listeners.add(res);
 
   console.log("CONNECTED RADIO LISTENERS:", listeners.size);
@@ -191,7 +181,6 @@ function attachStream(res) {
   res.on("close", () => {
     listeners.delete(res);
     console.log("RADIO STREAM DISCONNECTED");
-    console.log("CONNECTED RADIO LISTENERS:", listeners.size);
   });
 
   res.on("error", error => {
@@ -219,4 +208,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-                      
+  
