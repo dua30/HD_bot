@@ -1,31 +1,31 @@
-const fs = require("fs");
-const path = require("path");
 
-const file = path.join(__dirname, "catalog.json");
+const LISTENFREE_API = "https://listenfree.in";
 
-function getSongs() {
-  try {
-    const data = JSON.parse(fs.readFileSync(file, "utf8"));
-    return Array.isArray(data.songs) ? data.songs : [];
-  } catch (error) {
-    console.error("CATALOG ERROR:", error.message);
-    return [];
+async function listenFreeSearch(query) {
+  const response = await fetch(
+    `${LISTENFREE_API}/search?q=${encodeURIComponent(query)}`
+  );
+
+  if (!response.ok) {
+    throw new Error("ListenFree search failed: " + response.status);
   }
+
+  return response.json();
 }
 
-function search(query) {
-  const q = String(query || "").toLowerCase().trim();
-
-  if (!q) return [];
-
-  return getSongs().filter(song =>
-    `${song.title || ""} ${song.artist || ""}`
-      .toLowerCase()
-      .includes(q)
+async function listenFreeStream(songId) {
+  const response = await fetch(
+    `${LISTENFREE_API}/songs/${encodeURIComponent(songId)}/stream`
   );
+
+  if (!response.ok) {
+    throw new Error("ListenFree stream failed: " + response.status);
+  }
+
+  return response.json();
 }
 
 module.exports = {
-  getSongs,
-  search
+  listenFreeSearch,
+  listenFreeStream
 };
