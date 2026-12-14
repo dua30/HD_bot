@@ -4,6 +4,7 @@ const path = require("path");
 
 const API_URL = "https://jiosaavn-api.jhimank49.workers.dev/api/search/songs";
 const playlistFile = path.join(__dirname, "playlist.json");
+const musicSource = require("./source");
 
 let queue = readQueue();
 let current = null;
@@ -28,6 +29,19 @@ function saveQueue() {
 async function searchSongs(query) {
   console.log("SEARCHING SONG:", query);
 
+  // Search in our own catalog first
+  const localSongs = musicSource.search(query).map(song => ({
+    _id: song.id || Date.now(),
+    songName: song.title,
+    singer: song.artist || "Unknown",
+    url: song.url
+  }));
+
+  if (localSongs.length) {
+    return localSongs.filter(song => song.songName && song.url);
+  }
+
+  // Search JioSaavn
   const response = await fetch(
     `${API_URL}?query=${encodeURIComponent(query)}&page=0&limit=10`
   );
@@ -58,7 +72,9 @@ async function searchSongs(query) {
 async function addToQueue(query, requestedBy = "Unknown") {
   const results = await searchSongs(query);
 
-  if (!results.length) throw new Error("Song not found");
+  if (!results.length) {
+    throw new Error("Song not found");
+  }
 
   const song = results[0];
 
@@ -98,8 +114,8 @@ async function playSong(song, id) {
   try {
     console.log("STARTING SONG:", song.title);
 
-    // Existing audio relay requires an authorized audio source.
-    throw new Error("Audio relay needs an authorized stream source.");
+    // Playback is not enabled until an authorized audio source is configured.
+    throw new Error("Authorized audio source required for playback.");
   } catch (error) {
     if (error.name !== "AbortError") {
       console.error("AUDIO STREAM ERROR:", error.message);
