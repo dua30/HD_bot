@@ -36,10 +36,7 @@ async function listenFreeRequest(endpoint) {
     headers.apikey = process.env.LISTENFREE_APIKEY;
   }
 
-  const response = await fetch(
-    LISTENFREE_BASE + endpoint,
-    { headers }
-  );
+  const response = await fetch(LISTENFREE_BASE + endpoint, { headers });
 
   if (!response.ok) {
     throw new Error("ListenFree API: " + response.status);
@@ -53,7 +50,9 @@ async function searchListenFree(query) {
     "/search?q=" + encodeURIComponent(query)
   );
 
-  return data.songs || data.data?.songs || [];
+  const songs = data.songs || data.data?.songs || [];
+
+  return Array.isArray(songs) ? songs : [];
 }
 
 async function getListenFreeStream(songId) {
@@ -103,23 +102,27 @@ async function searchSongs(query) {
 
     if (songs.length) {
       return songs.map(song => ({
-        _id: song.id,
-        songName: song.title || song.name,
-        singer: song.artist || "Unknown",
+        _id: song.id || song._id,
+        songName: song.title || song.name || song.songName,
+        singer: song.artist || song.singer || "Unknown",
         source: "listenfree"
-      }));
+      })).filter(song => song._id && song.songName);
     }
   } catch (error) {
     console.error("LISTENFREE SEARCH:", error.message);
   }
 
-  const localSongs = musicSource.search(query).map(song => ({
-    _id: song.id,
-    songName: song.title,
-    singer: song.artist || "Unknown",
-    url: song.url,
-    source: "local"
-  })).filter(song => song.songName && song.url);
+  let localSongs = [];
+
+  if (typeof musicSource.search === "function") {
+    localSongs = musicSource.search(query).map(song => ({
+      _id: song.id,
+      songName: song.title,
+      singer: song.artist || "Unknown",
+      url: song.url,
+      source: "local"
+    })).filter(song => song.songName && song.url);
+  }
 
   if (localSongs.length) return localSongs;
 
@@ -195,10 +198,7 @@ async function playSong(song, id) {
       throw new Error("Audio stream error: " + response.status);
     }
 
-    console.log(
-      "AUDIO TYPE:",
-      response.headers.get("content-type")
-    );
+    console.log("AUDIO TYPE:", response.headers.get("content-type"));
 
     const reader = response.body.getReader();
 
@@ -296,4 +296,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-                               
+  
