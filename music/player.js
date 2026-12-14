@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 
-const ffmpeg = require("ffmpeg-static");
+const ffmpeg = require("@ffmpeg-installer/ffmpeg").path;
 const API_URL = "https://free-music-api2.vercel.app/getSongs";
 const playlistFile = path.join(__dirname, "playlist.json");
 
