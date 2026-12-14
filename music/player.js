@@ -2,7 +2,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const API_URL = "https://jiosaavn-api.jhimank49.workers.dev/api/search/songs";
+const API_URL =
+  "https://jiosaavn-api.jhimank49.workers.dev/api/search/songs";
+
 const playlistFile = path.join(__dirname, "playlist.json");
 const musicSource = require("./source");
 
@@ -15,7 +17,10 @@ let playbackId = 0;
 
 function readQueue() {
   try {
-    const data = JSON.parse(fs.readFileSync(playlistFile, "utf8"));
+    const data = JSON.parse(
+      fs.readFileSync(playlistFile, "utf8")
+    );
+
     return Array.isArray(data) ? data : [];
   } catch {
     return [];
@@ -23,13 +28,15 @@ function readQueue() {
 }
 
 function saveQueue() {
-  fs.writeFileSync(playlistFile, JSON.stringify(queue, null, 2));
+  fs.writeFileSync(
+    playlistFile,
+    JSON.stringify(queue, null, 2)
+  );
 }
 
 async function searchSongs(query) {
   console.log("SEARCHING SONG:", query);
 
-  // Search in our own catalog first
   const localSongs = musicSource.search(query).map(song => ({
     _id: song.id || Date.now(),
     songName: song.title,
@@ -37,17 +44,22 @@ async function searchSongs(query) {
     url: song.url
   }));
 
-  if (localSongs.length) {
-    return localSongs.filter(song => song.songName && song.url);
+  const validLocal = localSongs.filter(
+    song => song.songName && song.url
+  );
+
+  if (validLocal.length) {
+    return validLocal;
   }
 
-  // Search JioSaavn
   const response = await fetch(
     `${API_URL}?query=${encodeURIComponent(query)}&page=0&limit=10`
   );
 
   if (!response.ok) {
-    throw new Error("JioSaavn API unavailable: " + response.status);
+    throw new Error(
+      "JioSaavn API unavailable: " + response.status
+    );
   }
 
   const json = await response.json();
@@ -58,12 +70,18 @@ async function searchSongs(query) {
 
   return json.data.results.map(song => {
     const urls = song.downloadUrl || [];
-    const audio = urls.find(x => x.quality === "160kbps") || urls[0];
+
+    const audio =
+      urls.find(x => x.quality === "160kbps") ||
+      urls[0];
 
     return {
       _id: song.id,
       songName: song.name,
-      singer: song.artists?.primary?.map(a => a.name).join(", ") || "Unknown",
+      singer:
+        song.artists?.primary
+          ?.map(a => a.name)
+          .join(", ") || "Unknown",
       url: audio?.url
     };
   }).filter(song => song.songName && song.url);
@@ -93,6 +111,7 @@ async function addToQueue(query, requestedBy = "Unknown") {
   console.log("QUEUE LENGTH:", queue.length);
 
   playNext();
+
   return item;
 }
 
@@ -109,14 +128,48 @@ function broadcast(chunk) {
 }
 
 async function playSong(song, id) {
-  controller = new AbortController();
+  const abortController = new AbortController();
+  controller = abortController;
 
   try {
     console.log("STARTING SONG:", song.title);
 
- {
+    const response = await fetch(song.url, {
+      signal: abortController.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      }
+    });
+
+    if (!response.ok || !response.body) {
+      throw new Error(
+        "Audio source failed: " + response.status
+      );
+    }
+
+    console.log(
+      "AUDIO CONTENT TYPE:",
+      response.headers.get("content-type")
+    );
+
+    const reader = response.body.getReader();
+
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done || id !== playbackId) break;
+
+      broadcast(Buffer.from(value));
+    }
+
+    console.log("SONG FINISHED:", song.title);
+
+  } catch (error) {
     if (error.name !== "AbortError") {
-      console.error("AUDIO STREAM ERROR:", error.message);
+      console.error(
+        "AUDIO STREAM ERROR:",
+        error.message
+      );
     }
   } finally {
     if (id === playbackId) {
@@ -129,7 +182,12 @@ async function playSong(song, id) {
 }
 
 function playNext() {
-  if (current || starting || !queue.length || listeners.size === 0) {
+  if (
+    current ||
+    starting ||
+    !queue.length ||
+    listeners.size === 0
+  ) {
     return;
   }
 
@@ -144,6 +202,7 @@ function playNext() {
 
   current = song;
   starting = true;
+
   const id = ++playbackId;
 
   playSong(song, id);
@@ -153,9 +212,11 @@ function skip() {
   if (controller) {
     playbackId++;
     controller.abort();
+
     controller = null;
     current = null;
     starting = false;
+
     playNext();
   } else {
     current = null;
@@ -168,15 +229,23 @@ function attachStream(res) {
   console.log("RADIO STREAM CONNECTED");
 
   res.statusCode = 200;
+
   res.setHeader("Content-Type", "audio/mpeg");
-  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.setHeader(
+    "Cache-Control",
+    "no-cache, no-store, must-revalidate"
+  );
   res.setHeader("Connection", "keep-alive");
   res.setHeader("Access-Control-Allow-Origin", "*");
 
   res.flushHeaders();
+
   listeners.add(res);
 
-  console.log("CONNECTED RADIO LISTENERS:", listeners.size);
+  console.log(
+    "CONNECTED RADIO LISTENERS:",
+    listeners.size
+  );
 
   res.on("close", () => {
     listeners.delete(res);
@@ -185,7 +254,10 @@ function attachStream(res) {
 
   res.on("error", error => {
     listeners.delete(res);
-    console.error("RADIO RESPONSE ERROR:", error.message);
+    console.error(
+      "RADIO RESPONSE ERROR:",
+      error.message
+    );
   });
 
   playNext();
@@ -208,4 +280,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-      
+  
