@@ -13,11 +13,28 @@ async function startImvuBot() {
   console.log("Room ID loaded:", !!roomId);
 
   if (!username || !password || !roomId) {
-    throw new Error("IMVU settings are missing in Render Environment");
+    throw new Error(
+      "IMVU settings are missing in Render Environment"
+    );
   }
 
   const client = new Client();
-  await client.login(username, password);
+
+  console.log("Starting IMVU login...");
+
+  try {
+    await Promise.race([
+      client.login(username, password),
+      new Promise((_, reject) => {
+        setTimeout(() => {
+          reject(new Error("IMVU login timeout after 30 seconds"));
+        }, 30000);
+      })
+    ]);
+  } catch (error) {
+    console.error("IMVU LOGIN ERROR:", error.message);
+    throw error;
+  }
 
   console.log("IMVU login successful!");
 
@@ -49,8 +66,10 @@ async function startImvuBot() {
         `Added to queue: ${song.title} - ${song.singer} 🎵`
       );
     } catch (error) {
-      console.error("PLAY ERROR:", error);
-      await ctx.reply("Song nahi mila ya music service unavailable hai.");
+      console.error("PLAY ERROR:", error.message);
+      await ctx.reply(
+        "Song nahi mila ya music service unavailable hai."
+      );
     }
   });
 
@@ -113,6 +132,8 @@ async function startImvuBot() {
     console.error("COMMAND ERROR:", error);
   });
 
+  console.log("Joining IMVU room...");
+
   const { joined, failed } = await bot.joinAll([roomId]);
 
   console.log("Rooms joined:", joined.length);
@@ -126,8 +147,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
-
-
-
-
               
