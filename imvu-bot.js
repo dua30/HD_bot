@@ -40,7 +40,6 @@ async function startImvuBot() {
     }
 
     try {
-      console.log("PLAY COMMAND RECEIVED:", query);
       const song = await player.addToQueue(
         query,
         ctx.author.username
