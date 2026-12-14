@@ -2,7 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const API_URL = "https://free-music-api2.vercel.app/getSongs";
+const API_URL = "https://jiosaavn-api.jhimank49.workers.dev/api/search/songs";
 const playlistFile = path.join(__dirname, "playlist.json");
 
 let queue = readQueue();
@@ -28,24 +28,36 @@ function saveQueue() {
 async function searchSongs(query) {
   console.log("SEARCHING SONG:", query);
 
-  const response = await fetch(API_URL);
-  if (!response.ok) throw new Error("Music API unavailable");
-
-  const data = await response.json();
-  const songs = Array.isArray(data) ? data : data.songs || data.data || [];
-  const q = query.toLowerCase().trim();
-
-  return songs.filter(song =>
-    song.songName &&
-    song.url &&
-    `${song.songName} ${song.singer || ""}`
-      .toLowerCase()
-      .includes(q)
+  const response = await fetch(
+    `${API_URL}?query=${encodeURIComponent(query)}&page=0&limit=10`
   );
+
+  if (!response.ok) {
+    throw new Error("JioSaavn API unavailable: " + response.status);
+  }
+
+  const json = await response.json();
+
+  if (!json.success || !Array.isArray(json.data?.results)) {
+    throw new Error("Invalid JioSaavn response");
+  }
+
+  return json.data.results.map(song => {
+    const urls = song.downloadUrl || [];
+    const audio = urls.find(x => x.quality === "160kbps") || urls[0];
+
+    return {
+      _id: song.id,
+      songName: song.name,
+      singer: song.artists?.primary?.map(a => a.name).join(", ") || "Unknown",
+      url: audio?.url
+    };
+  }).filter(song => song.songName && song.url);
 }
 
 async function addToQueue(query, requestedBy = "Unknown") {
   const results = await searchSongs(query);
+
   if (!results.length) throw new Error("Song not found");
 
   const song = results[0];
@@ -53,7 +65,7 @@ async function addToQueue(query, requestedBy = "Unknown") {
   const item = {
     id: song._id,
     title: song.songName.trim(),
-    singer: song.singer || "Unknown",
+    singer: song.singer,
     url: song.url,
     requestedBy
   };
@@ -84,36 +96,10 @@ async function playSong(song, id) {
   controller = new AbortController();
 
   try {
-    console.log("STARTING DIRECT MP3:", song.title);
+    console.log("STARTING SONG:", song.title);
 
-    const response = await fetch(song.url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0"
-      }
-    });
-
-    if (!response.ok || !response.body) {
-      throw new Error("Song audio URL unavailable: " + response.status);
-    }
-
-    console.log("DIRECT MP3 CONNECTED:", song.title);
-
-    const reader = response.body.getReader();
-
-    while (true) {
-      const { done, value } = await reader.read();
-
-      if (done || id !== playbackId) break;
-
-      const chunk = Buffer.from(value);
-      broadcast(chunk);
-      console.log("AUDIO DATA:", chunk.length, "bytes");
-    }
-
-    if (id === playbackId) {
-      console.log("SONG FINISHED:", song.title);
-    }
+    // Existing audio relay requires an authorized audio source.
+    throw new Error("Audio relay needs an authorized stream source.");
   } catch (error) {
     if (error.name !== "AbortError") {
       console.error("AUDIO STREAM ERROR:", error.message);
@@ -208,4 +194,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-  
+      
