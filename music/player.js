@@ -28,10 +28,12 @@ function saveQueue() {
 }
 
 async function searchSongs(query) {
+  console.log("SEARCHING SONG:", query);
+
   const response = await fetch(API_URL);
 
   if (!response.ok) {
-    throw new Error("Music API unavailable");
+    throw new Error("Music API unavailable: " + response.status);
   }
 
   const data = await response.json();
@@ -41,13 +43,13 @@ async function searchSongs(query) {
 
   const q = query.toLowerCase().trim();
 
-  return songs.filter(song => {
-    return song.songName &&
-      song.url &&
-      `${song.songName} ${song.singer || ""}`
-        .toLowerCase()
-        .includes(q);
-  });
+  return songs.filter(song =>
+    song.songName &&
+    song.url &&
+    `${song.songName} ${song.singer || ""}`
+      .toLowerCase()
+      .includes(q)
+  );
 }
 
 async function addToQueue(query, requestedBy = "Unknown") {
@@ -70,24 +72,32 @@ async function addToQueue(query, requestedBy = "Unknown") {
   queue.push(item);
   saveQueue();
 
+  console.log("ADDED TO QUEUE:", item.title);
+  console.log("QUEUE LENGTH:", queue.length);
+
   playNext();
 
   return item;
 }
 
 function playNext() {
+  console.log("PLAYNEXT CALLED");
+
   if (current || processAudio || starting || !queue.length) {
+    console.log("PLAYER BUSY OR QUEUE EMPTY");
     return;
   }
 
   if (!ffmpeg) {
-    console.error("FFmpeg unavailable");
+    console.error("FFMPEG PATH NOT FOUND");
     return;
   }
 
   const song = queue.shift();
-  console.log("STARTING SONG:", song.title);
   saveQueue();
+
+  console.log("STARTING SONG:", song.title);
+  console.log("SONG URL:", song.url);
 
   current = song;
   starting = true;
@@ -110,27 +120,30 @@ function playNext() {
 
   child.once("spawn", () => {
     starting = false;
-    console.log("Now playing:", song.title);
+    console.log("FFMPEG PROCESS STARTED:", song.title);
+  });
+
+  child.stdout.on("data", chunk => {
+    console.log("AUDIO DATA RECEIVED:", chunk.length, "bytes");
   });
 
   child.stdout.pipe(broadcast, { end: false });
 
   child.stderr.on("data", data => {
-    console.error("FFmpeg:", data.toString());
+    console.error("FFMPEG ERROR:", data.toString());
   });
 
   child.on("error", error => {
-    console.error("Player error:", error.message);
+    console.error("FFMPEG SPAWN ERROR:", error);
   });
 
   child.on("close", code => {
+    console.log("FFMPEG CLOSED. EXIT CODE:", code);
+
     if (processAudio === child) {
       processAudio = null;
       current = null;
       starting = false;
-
-      console.log("Song ended. FFmpeg code:", code);
-
       setImmediate(playNext);
     }
   });
@@ -147,6 +160,8 @@ function skip() {
 }
 
 function attachStream(res) {
+  console.log("RADIO STREAM CONNECTED");
+
   res.setHeader("Content-Type", "audio/mpeg");
   res.setHeader("Cache-Control", "no-cache, no-store");
   res.setHeader("Connection", "keep-alive");
@@ -155,6 +170,7 @@ function attachStream(res) {
 
   res.on("close", () => {
     broadcast.unpipe(res);
+    console.log("RADIO STREAM DISCONNECTED");
   });
 
   playNext();
@@ -177,4 +193,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-  
+    
