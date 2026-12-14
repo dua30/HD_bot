@@ -2,7 +2,6 @@
 const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
-const { PassThrough } = require("stream");
 
 const ffmpeg = require("ffmpeg-static");
 const API_URL = "https://free-music-api2.vercel.app/getSongs";
@@ -13,11 +12,12 @@ let current = null;
 let processAudio = null;
 let starting = false;
 
-const broadcast = new PassThrough();
+const listeners = new Set();
 
 function readQueue() {
   try {
-    return JSON.parse(fs.readFileSync(playlistFile, "utf8"));
+    const data = JSON.parse(fs.readFileSync(playlistFile, "utf8"));
+    return Array.isArray(data) ? data : [];
   } catch {
     return [];
   }
@@ -81,10 +81,7 @@ async function addToQueue(query, requestedBy = "Unknown") {
 }
 
 function playNext() {
-  console.log("PLAYNEXT CALLED");
-
   if (current || processAudio || starting || !queue.length) {
-    console.log("PLAYER BUSY OR QUEUE EMPTY");
     return;
   }
 
@@ -96,15 +93,23 @@ function playNext() {
   const song = queue.shift();
   saveQueue();
 
-  console.log("STARTING SONG:", song.title);
-  console.log("SONG URL:", song.url);
+  if (!song.url) {
+    console.error("SONG URL MISSING");
+    setImmediate(playNext);
+    return;
+  }
 
   current = song;
   starting = true;
 
+  console.log("STARTING SONG:", song.title);
+
   const child = spawn(ffmpeg, [
     "-hide_banner",
-    "-loglevel", "error",
+    "-loglevel", "warning",
+    "-reconnect", "1",
+    "-reconnect_streamed", "1",
+    "-reconnect_delay_max", "5",
     "-re",
     "-i", song.url,
     "-vn",
@@ -120,25 +125,34 @@ function playNext() {
 
   child.once("spawn", () => {
     starting = false;
-    console.log("FFMPEG PROCESS STARTED:", song.title);
+    console.log("FFMPEG STARTED:", song.title);
   });
 
   child.stdout.on("data", chunk => {
-    console.log("AUDIO DATA RECEIVED:", chunk.length, "bytes");
-  });
+    console.log("AUDIO DATA:", chunk.length, "bytes");
 
-  child.stdout.pipe(broadcast, { end: false });
+    for (const res of listeners) {
+      if (!res.destroyed && res.writable) {
+        try {
+          res.write(chunk);
+        } catch (error) {
+          console.error("STREAM WRITE ERROR:", error.message);
+          listeners.delete(res);
+        }
+      }
+    }
+  });
 
   child.stderr.on("data", data => {
     console.error("FFMPEG ERROR:", data.toString());
   });
 
   child.on("error", error => {
-    console.error("FFMPEG SPAWN ERROR:", error);
+    console.error("FFMPEG SPAWN ERROR:", error.message);
   });
 
   child.on("close", code => {
-    console.log("FFMPEG CLOSED. EXIT CODE:", code);
+    console.log("FFMPEG CLOSED:", code);
 
     if (processAudio === child) {
       processAudio = null;
@@ -162,15 +176,27 @@ function skip() {
 function attachStream(res) {
   console.log("RADIO STREAM CONNECTED");
 
+  res.statusCode = 200;
   res.setHeader("Content-Type", "audio/mpeg");
-  res.setHeader("Cache-Control", "no-cache, no-store");
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   res.setHeader("Connection", "keep-alive");
+  res.setHeader("Access-Control-Allow-Origin", "*");
 
-  broadcast.pipe(res);
+  res.flushHeaders();
+
+  listeners.add(res);
+
+  console.log("CONNECTED RADIO LISTENERS:", listeners.size);
 
   res.on("close", () => {
-    broadcast.unpipe(res);
+    listeners.delete(res);
     console.log("RADIO STREAM DISCONNECTED");
+    console.log("CONNECTED RADIO LISTENERS:", listeners.size);
+  });
+
+  res.on("error", error => {
+    listeners.delete(res);
+    console.error("RADIO RESPONSE ERROR:", error.message);
   });
 
   playNext();
@@ -193,4 +219,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-    
+                      
