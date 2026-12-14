@@ -3,9 +3,7 @@ const fs = require("fs");
 const path = require("path");
 
 const playlistFile = path.join(__dirname, "playlist.json");
-const musicSource = require("./source");
 
-const LISTENFREE_BASE = "https://listenfree.in";
 const JIOSAAVN_API =
   "https://jiosaavn-api.jhimank49.workers.dev/api/search/songs";
 
@@ -29,41 +27,9 @@ function saveQueue() {
   fs.writeFileSync(playlistFile, JSON.stringify(queue, null, 2));
 }
 
-async function listenFreeRequest(endpoint) {
-  const headers = {};
+async function searchSongs(query) {
+  console.log("SEARCHING:", query);
 
-  if (process.env.LISTENFREE_APIKEY) {
-    headers.apikey = process.env.LISTENFREE_APIKEY;
-  }
-
-  const response = await fetch(LISTENFREE_BASE + endpoint, { headers });
-
-  if (!response.ok) {
-    throw new Error("ListenFree API: " + response.status);
-  }
-
-  return response.json();
-}
-
-async function searchListenFree(query) {
-  const data = await listenFreeRequest(
-    "/search?q=" + encodeURIComponent(query)
-  );
-
-  const songs = data.songs || data.data?.songs || [];
-
-  return Array.isArray(songs) ? songs : [];
-}
-
-async function getListenFreeStream(songId) {
-  const data = await listenFreeRequest(
-    "/songs/" + encodeURIComponent(songId) + "/stream"
-  );
-
-  return data.streamUrl || data.data?.streamUrl || null;
-}
-
-async function searchJioSaavn(query) {
   const response = await fetch(
     `${JIOSAAVN_API}?query=${encodeURIComponent(query)}&page=0&limit=10`
   );
@@ -94,41 +60,6 @@ async function searchJioSaavn(query) {
   }).filter(song => song.songName && song.url);
 }
 
-async function searchSongs(query) {
-  console.log("SEARCHING:", query);
-
-  try {
-    const songs = await searchListenFree(query);
-
-    if (songs.length) {
-      return songs.map(song => ({
-        _id: song.id || song._id,
-        songName: song.title || song.name || song.songName,
-        singer: song.artist || song.singer || "Unknown",
-        source: "listenfree"
-      })).filter(song => song._id && song.songName);
-    }
-  } catch (error) {
-    console.error("LISTENFREE SEARCH:", error.message);
-  }
-
-  let localSongs = [];
-
-  if (typeof musicSource.search === "function") {
-    localSongs = musicSource.search(query).map(song => ({
-      _id: song.id,
-      songName: song.title,
-      singer: song.artist || "Unknown",
-      url: song.url,
-      source: "local"
-    })).filter(song => song.songName && song.url);
-  }
-
-  if (localSongs.length) return localSongs;
-
-  return searchJioSaavn(query);
-}
-
 async function addToQueue(query, requestedBy = "Unknown") {
   const results = await searchSongs(query);
 
@@ -140,10 +71,10 @@ async function addToQueue(query, requestedBy = "Unknown") {
 
   const item = {
     id: song._id,
-    title: song.songName.trim(),
+    title: song.songName,
     singer: song.singer,
-    url: song.url || null,
-    source: song.source,
+    url: song.url,
+    source: "jiosaavn",
     requestedBy
   };
 
@@ -153,6 +84,7 @@ async function addToQueue(query, requestedBy = "Unknown") {
   console.log("ADDED:", item.title);
 
   playNext();
+
   return item;
 }
 
@@ -175,30 +107,25 @@ async function playSong(song, id) {
   try {
     console.log("STARTING:", song.title);
 
-    let audioUrl = song.url;
-
-    if (song.source === "listenfree") {
-      audioUrl = await getListenFreeStream(song.id);
-
-      if (!audioUrl) {
-        throw new Error("ListenFree stream URL missing");
-      }
-    }
-
-    if (!audioUrl) {
+    if (!song.url) {
       throw new Error("Audio URL missing");
     }
 
-    const response = await fetch(audioUrl, {
+    const response = await fetch(song.url, {
       signal: abortController.signal,
-      headers: { "User-Agent": "Mozilla/5.0" }
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      }
     });
 
     if (!response.ok || !response.body) {
       throw new Error("Audio stream error: " + response.status);
     }
 
-    console.log("AUDIO TYPE:", response.headers.get("content-type"));
+    console.log(
+      "AUDIO TYPE:",
+      response.headers.get("content-type")
+    );
 
     const reader = response.body.getReader();
 
