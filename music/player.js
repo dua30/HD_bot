@@ -106,7 +106,7 @@ function playNext() {
 
   const child = spawn(ffmpeg, [
     "-hide_banner",
-    "-loglevel", "warning",
+    "-loglevel", "error",
     "-reconnect", "1",
     "-reconnect_streamed", "1",
     "-reconnect_delay_max", "5",
