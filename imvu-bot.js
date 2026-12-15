@@ -39,17 +39,15 @@ async function startImvuBot() {
   const bot = new Bot({ client });
 
   // AUTOMATIC WELCOME MESSAGE
-  bot.on("participantJoin", (participant, room) => {
-    console.log("PARTICIPANT JOIN EVENT FIRED");
-    console.log("PARTICIPANT DATA:", participant);
-    console.log("PARTICIPANT USER:", participant?.user);
-
+  bot.on("participantJoin", async (participant, room) => {
     const joinedUsername =
       participant?.user?.username ||
       participant?.username;
 
+    console.log("JOIN DETECTED:", joinedUsername);
+
     if (!joinedUsername) {
-      console.log("WELCOME: USERNAME NOT FOUND");
+      console.log("WELCOME FAILED: Username missing");
       return;
     }
 
@@ -57,13 +55,17 @@ async function startImvuBot() {
       return;
     }
 
-    console.log("NEW MEMBER:", joinedUsername);
+    try {
+      console.log("SENDING WELCOME...");
 
-    void room.say(
-      `Oyeee ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️\n🎀`
-    ).catch(error => {
-      console.error("WELCOME ERROR:", error.message);
-    });
+      await room.say(
+        `Oyeee ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️\n🎀`
+      );
+
+      console.log("WELCOME SENT SUCCESSFULLY:", joinedUsername);
+    } catch (error) {
+      console.error("WELCOME SEND FAILED:", error);
+    }
   });
 
   // RANDOM WISH FUNCTION
@@ -231,7 +233,7 @@ async function startImvuBot() {
   // ERROR HANDLING
   bot.on("error", (error, source) => {
     console.error(
-      "IMVU error:",
+      "IMVU ERROR:",
       source?.name,
       error.message
     );
@@ -257,4 +259,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
-    
+          
