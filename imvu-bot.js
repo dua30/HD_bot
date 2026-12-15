@@ -82,11 +82,11 @@ async function startImvuBot() {
             try {
               await radio.refresh();
 
-              if (!radio.stationUrl) {
-                await radio.setStation(
-                  stationUrl,
-                  "HD Bot Radio"
-                );
+              if (
+                !radio.stationUrl ||
+                !sameStreamEndpoint(radio.stationUrl, stationUrl)
+              ) {
+                await radio.setStation(stationUrl, "HD Bot Radio");
               }
 
               if (!radio.playing) {
@@ -257,7 +257,7 @@ async function startImvuBot() {
     }
   });
 
-  // SKIP
+  // SKIP - KEEP THE SAME RADIO URL
   bot.command("skip", {
     description: "Skip current song",
     sources: ["room"],
@@ -266,37 +266,7 @@ async function startImvuBot() {
     try {
       player.skip();
 
-      if (!roomRadio) {
-        const roomResource = await client.rooms.fetch(roomId);
-        roomRadio = await roomResource.radio();
-      }
-
-      if (!roomRadio) {
-        throw new Error("Room radio not available");
-      }
-
-      const freshUrl = new URL(stationUrl);
-      freshUrl.searchParams.set(
-        "refresh",
-        Date.now().toString()
-      );
-
-      await roomRadio.setStation(
-        freshUrl.toString(),
-        "HD Bot Radio"
-      );
-
-      if (!roomRadio.playing) {
-        await roomRadio.start();
-      }
-
-      console.log(
-        "RADIO STREAM REFRESHED:",
-        freshUrl.toString()
-      );
-
       await ctx.reply("Skipping song... ⏭️");
-
     } catch (error) {
       console.error("SKIP ERROR:", error);
       await ctx.reply("Skip error! Please try again.");
@@ -376,4 +346,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
-    
+                
