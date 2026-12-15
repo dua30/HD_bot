@@ -86,7 +86,10 @@ async function startImvuBot() {
                 !radio.stationUrl ||
                 !sameStreamEndpoint(radio.stationUrl, stationUrl)
               ) {
-                await radio.setStation(stationUrl, "HD Bot Radio");
+                await radio.setStation(
+                  stationUrl,
+                  "HD Bot Radio"
+                );
               }
 
               if (!radio.playing) {
@@ -104,7 +107,6 @@ async function startImvuBot() {
           console.error("RADIO WATCH ERROR:", error.message);
         }
       }
-
     } catch (error) {
       console.error("ROOM RADIO ERROR:", error);
     } finally {
@@ -113,6 +115,8 @@ async function startImvuBot() {
   }
 
   // AUTOMATIC WELCOME
+  const welcomedUsers = new Set();
+
   bot.on("participantJoin", (participant, room) => {
     const joinedUsername =
       participant?.user?.username ||
@@ -120,7 +124,7 @@ async function startImvuBot() {
 
     console.log("JOIN DETECTED:", joinedUsername);
 
-    if (!joinedUsername) return;
+    if (!joinedUsername || !room) return;
 
     if (
       joinedUsername.toLowerCase() === username.toLowerCase()
@@ -128,34 +132,50 @@ async function startImvuBot() {
       return;
     }
 
-    const welcome =
-      `Oyeee @${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️ 🎀`;
+    const roomKey = room.id || roomId;
+    const welcomeKey =
+      `${roomKey}:${joinedUsername.toLowerCase()}`;
 
-    setTimeout(() => {
-      Promise.resolve()
-        .then(() => {
-          console.log("SENDING WELCOME:", joinedUsername);
+    if (welcomedUsers.has(welcomeKey)) {
+      console.log("WELCOME ALREADY SENT:", joinedUsername);
+      return;
+    }
 
-          if (!room || typeof room.say !== "function") {
-            throw new Error("Room chat method is unavailable");
-          }
+    welcomedUsers.add(welcomeKey);
 
-          return room.say(welcome);
-        })
-        .then(() => {
-          console.log(
-            "WELCOME SEND COMPLETED:",
-            joinedUsername
-          );
-        })
-        .catch(error => {
-          console.error(
-            "WELCOME ERROR:",
-            joinedUsername,
-            error
-          );
-        });
-    }, 2000);
+    setTimeout(async () => {
+      try {
+        const targetRoom =
+          bot.rooms?.get(room.id) || room;
+
+        if (
+          !targetRoom ||
+          typeof targetRoom.say !== "function"
+        ) {
+          throw new Error("Room chat method is unavailable");
+        }
+
+        const welcome =
+          `Welcome ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️ 🎀`;
+
+        console.log("SENDING WELCOME:", joinedUsername);
+
+        await targetRoom.say(welcome);
+
+        console.log(
+          "WELCOME SEND COMPLETED:",
+          joinedUsername
+        );
+      } catch (error) {
+        welcomedUsers.delete(welcomeKey);
+
+        console.error(
+          "WELCOME ERROR:",
+          joinedUsername,
+          error
+        );
+      }
+    }, 2500);
   });
 
   function randomWish(messages) {
@@ -366,4 +386,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
-    
+                
