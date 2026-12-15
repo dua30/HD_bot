@@ -8,6 +8,10 @@ async function startImvuBot() {
   const password = process.env.IMVU_PASSWORD;
   const roomId = process.env.IMVU_ROOM_ID;
 
+  const stationUrl =
+    process.env.RADIO_STREAM_URL ||
+    "https://hd-bot-1.onrender.com/live.mp3";
+
   if (!username || !password || !roomId) {
     throw new Error("IMVU settings missing in Render Environment");
   }
@@ -19,6 +23,64 @@ async function startImvuBot() {
   console.log("IMVU LOGIN SUCCESSFUL");
 
   const bot = new Bot({ client });
+
+  // ROOM RADIO
+  let radioWatch = null;
+  let radioBusy = false;
+
+  async function setupRadio() {
+    if (radioBusy) return;
+    radioBusy = true;
+
+    try {
+      console.log("SETTING UP ROOM RADIO...");
+
+      const roomResource = await client.rooms.fetch(roomId);
+      const radio = await roomResource.radio();
+
+      if (!radio) {
+        throw new Error("This room does not have a RoomRadio.");
+      }
+
+      if (radio.stationUrl !== stationUrl) {
+        await radio.setStation(stationUrl, "HD Bot Radio");
+        console.log("RADIO STATION SET:", stationUrl);
+      }
+
+      if (!radio.playing) {
+        await radio.start();
+        console.log("ROOM RADIO STARTED");
+      } else {
+        console.log("ROOM RADIO ALREADY ON AIR");
+      }
+
+      if (!radioWatch) {
+        radioWatch = await radio.watch();
+
+        radioWatch.on("invalidate", async () => {
+          try {
+            await radio.refresh();
+
+            if (radio.stationUrl !== stationUrl) {
+              await radio.setStation(stationUrl, "HD Bot Radio");
+            }
+
+            if (!radio.playing) {
+              await radio.start();
+              console.log("RADIO AUTO RECOVERED");
+            }
+          } catch (error) {
+            console.error("RADIO RECOVERY ERROR:", error.message);
+          }
+        });
+      }
+
+    } catch (error) {
+      console.error("ROOM RADIO ERROR:", error);
+    } finally {
+      radioBusy = false;
+    }
+  }
 
   // AUTOMATIC WELCOME
   bot.on("participantJoin", async (participant, room) => {
@@ -35,7 +97,6 @@ async function startImvuBot() {
     }
 
     try {
-      // Wait for the join event to settle
       await new Promise(resolve => setTimeout(resolve, 2000));
 
       const welcome =
@@ -221,6 +282,12 @@ async function startImvuBot() {
     console.error("COMMAND ERROR:", error);
   });
 
+  // RADIO RECOVERY AFTER ROOM REJOIN
+  bot.on("roomRejoin", () => {
+    console.log("BOT REJOINED ROOM. CHECKING RADIO...");
+    setupRadio();
+  });
+
   // JOIN ROOM
   console.log("Joining IMVU room...");
 
@@ -233,8 +300,12 @@ async function startImvuBot() {
     console.error("ROOM JOIN FAILURES:", failed);
   }
 
+  if (joined.length) {
+    await setupRadio();
+  }
+
   return bot;
 }
 
 module.exports = startImvuBot;
-    
+  
