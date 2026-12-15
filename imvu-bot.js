@@ -38,11 +38,24 @@ async function startImvuBot() {
 
   const bot = new Bot({ client });
 
-  // AUTOMATIC WELCOME
+  // AUTOMATIC WELCOME MESSAGE
   bot.on("participantJoin", (participant, room) => {
-    const joinedUsername = participant.user?.username;
+    console.log("PARTICIPANT JOIN EVENT FIRED");
+    console.log("PARTICIPANT DATA:", participant);
+    console.log("PARTICIPANT USER:", participant?.user);
 
-    if (!joinedUsername || joinedUsername === username) return;
+    const joinedUsername =
+      participant?.user?.username ||
+      participant?.username;
+
+    if (!joinedUsername) {
+      console.log("WELCOME: USERNAME NOT FOUND");
+      return;
+    }
+
+    if (joinedUsername.toLowerCase() === username.toLowerCase()) {
+      return;
+    }
 
     console.log("NEW MEMBER:", joinedUsername);
 
@@ -52,6 +65,11 @@ async function startImvuBot() {
       console.error("WELCOME ERROR:", error.message);
     });
   });
+
+  // RANDOM WISH FUNCTION
+  function randomWish(messages) {
+    return messages[Math.floor(Math.random() * messages.length)];
+  }
 
   // ROMANTIC WISHES
   const romanticMessages = [
@@ -91,10 +109,6 @@ async function startImvuBot() {
     "🥵 Somebody call the fire department!"
   ];
 
-  function randomWish(messages) {
-    return messages[Math.floor(Math.random() * messages.length)];
-  }
-
   // ROMANTIC COMMAND: !R username1 username2
   bot.command("R", {
     description: "Send a romantic wish to two people",
@@ -111,9 +125,7 @@ async function startImvuBot() {
     const [name1, name2] = names;
     const wish = randomWish(romanticMessages);
 
-    await ctx.reply(
-      `💞 @${name1} & @${name2} — ${wish}`
-    );
+    await ctx.reply(`💞 @${name1} & @${name2} — ${wish}`);
   });
 
   // FLIRTY COMMAND: !F username1 username2
@@ -132,17 +144,15 @@ async function startImvuBot() {
     const [name1, name2] = names;
     const wish = randomWish(flirtyMessages);
 
-    await ctx.reply(
-      `😏 @${name1} & @${name2} — ${wish}`
-    );
+    await ctx.reply(`😏 @${name1} & @${name2} — ${wish}`);
   });
 
-  // PING
+  // PING COMMAND
   bot.command("ping", (ctx) => {
     return ctx.reply("HD Bot is online! ❤️");
   });
 
-  // PLAY
+  // PLAY COMMAND
   bot.command("play", {
     description: "Play a song",
     usage: "<song name>",
@@ -170,7 +180,7 @@ async function startImvuBot() {
     }
   });
 
-  // SKIP
+  // SKIP COMMAND
   bot.command("skip", {
     description: "Skip current song",
     sources: ["room"],
@@ -180,7 +190,7 @@ async function startImvuBot() {
     await ctx.reply("Skipping song... ⏭️");
   });
 
-  // QUEUE
+  // QUEUE COMMAND
   bot.command("queue", {
     description: "Show upcoming songs",
     sources: ["room"],
@@ -200,7 +210,7 @@ async function startImvuBot() {
     await ctx.reply(`Upcoming songs: ${list}`);
   });
 
-  // NOW PLAYING
+  // NOW PLAYING COMMAND
   bot.command("nowplaying", {
     description: "Show current song",
     aliases: ["np"],
@@ -231,6 +241,7 @@ async function startImvuBot() {
     console.error("COMMAND ERROR:", error);
   });
 
+  // JOIN ROOM
   console.log("Joining IMVU room...");
 
   const { joined, failed } = await bot.joinAll([roomId]);
