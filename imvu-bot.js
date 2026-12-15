@@ -8,72 +8,60 @@ async function startImvuBot() {
   const password = process.env.IMVU_PASSWORD;
   const roomId = process.env.IMVU_ROOM_ID;
 
-  console.log("Username loaded:", !!username);
-  console.log("Password loaded:", !!password);
-  console.log("Room ID loaded:", !!roomId);
-
   if (!username || !password || !roomId) {
-    throw new Error("IMVU settings are missing in Render Environment");
+    throw new Error("IMVU settings missing in Render Environment");
   }
 
   const client = new Client();
 
   console.log("Starting IMVU login...");
 
-  try {
-    await Promise.race([
-      client.login(username, password),
-      new Promise((_, reject) => {
-        setTimeout(() => {
-          reject(new Error("IMVU login timeout after 30 seconds"));
-        }, 30000);
-      })
-    ]);
-  } catch (error) {
-    console.error("IMVU LOGIN ERROR:", error.message);
-    throw error;
-  }
+  await client.login(username, password);
 
-  console.log("IMVU login successful!");
+  console.log("IMVU LOGIN SUCCESSFUL");
 
   const bot = new Bot({ client });
 
-  // AUTOMATIC WELCOME MESSAGE
+  // AUTOMATIC WELCOME
   bot.on("participantJoin", async (participant, room) => {
     const joinedUsername =
       participant?.user?.username ||
       participant?.username;
 
     console.log("JOIN DETECTED:", joinedUsername);
+    console.log("ROOM:", room.name, room.id);
 
     if (!joinedUsername) {
-      console.log("WELCOME FAILED: Username missing");
+      console.log("WELCOME: USERNAME MISSING");
       return;
     }
 
-    if (joinedUsername.toLowerCase() === username.toLowerCase()) {
+    if (
+      joinedUsername.toLowerCase() === username.toLowerCase()
+    ) {
       return;
     }
 
     try {
-      console.log("SENDING WELCOME...");
+      console.log("SENDING WELCOME THROUGH ROOM SESSION...");
 
-      await room.say(
-        `Oyeee ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️\n🎀`
+      await room.session.send(
+        `Oyeee ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️`
       );
 
-      console.log("WELCOME SENT SUCCESSFULLY:", joinedUsername);
+      console.log("WELCOME SESSION SEND COMPLETED:", joinedUsername);
+
     } catch (error) {
-      console.error("WELCOME SEND FAILED:", error);
+      console.error("WELCOME SESSION SEND FAILED:", error);
     }
   });
 
-  // RANDOM WISH FUNCTION
+  // RANDOM WISH
   function randomWish(messages) {
     return messages[Math.floor(Math.random() * messages.length)];
   }
 
-  // ROMANTIC WISHES
+  // ROMANTIC MESSAGES
   const romanticMessages = [
     "💕 Two hearts, one beautiful story! Stay together, lovebirds!",
     "🥹 May you always be each other's favourite notification!",
@@ -92,7 +80,7 @@ async function startImvuBot() {
     "👑 The cutest duo deserves all the happiness!"
   ];
 
-  // FLIRTY WISHES
+  // FLIRTY MESSAGES
   const flirtyMessages = [
     "😏 Ohooo! The chemistry is LOUD!",
     "🔥 Someone's stealing hearts today!",
@@ -111,9 +99,9 @@ async function startImvuBot() {
     "🥵 Somebody call the fire department!"
   ];
 
-  // ROMANTIC COMMAND: !R username1 username2
+  // ROMANTIC COMMAND
   bot.command("R", {
-    description: "Send a romantic wish to two people",
+    description: "Send romantic wishes",
     usage: "<username1> <username2>",
     sources: ["room"],
     cooldown: 5000
@@ -124,15 +112,16 @@ async function startImvuBot() {
       return ctx.reply("Usage: !R username1 username2 💕");
     }
 
-    const [name1, name2] = names;
     const wish = randomWish(romanticMessages);
 
-    await ctx.reply(`💞 @${name1} & @${name2} — ${wish}`);
+    await ctx.reply(
+      `💞 @${names[0]} & @${names[1]} — ${wish}`
+    );
   });
 
-  // FLIRTY COMMAND: !F username1 username2
+  // FLIRTY COMMAND
   bot.command("F", {
-    description: "Send a flirty wish to two people",
+    description: "Send flirty wishes",
     usage: "<username1> <username2>",
     sources: ["room"],
     cooldown: 5000
@@ -143,18 +132,19 @@ async function startImvuBot() {
       return ctx.reply("Usage: !F username1 username2 😏");
     }
 
-    const [name1, name2] = names;
     const wish = randomWish(flirtyMessages);
 
-    await ctx.reply(`😏 @${name1} & @${name2} — ${wish}`);
+    await ctx.reply(
+      `😏 @${names[0]} & @${names[1]} — ${wish}`
+    );
   });
 
-  // PING COMMAND
+  // PING
   bot.command("ping", (ctx) => {
     return ctx.reply("HD Bot is online! ❤️");
   });
 
-  // PLAY COMMAND
+  // PLAY
   bot.command("play", {
     description: "Play a song",
     usage: "<song name>",
@@ -177,12 +167,12 @@ async function startImvuBot() {
         `Added to queue: ${song.title} - ${song.singer} 🎵`
       );
     } catch (error) {
-      console.error("PLAY ERROR:", error.message);
+      console.error("PLAY ERROR:", error);
       await ctx.reply("Song nahi mila ya music service unavailable hai.");
     }
   });
 
-  // SKIP COMMAND
+  // SKIP
   bot.command("skip", {
     description: "Skip current song",
     sources: ["room"],
@@ -192,7 +182,7 @@ async function startImvuBot() {
     await ctx.reply("Skipping song... ⏭️");
   });
 
-  // QUEUE COMMAND
+  // QUEUE
   bot.command("queue", {
     description: "Show upcoming songs",
     sources: ["room"],
@@ -212,7 +202,7 @@ async function startImvuBot() {
     await ctx.reply(`Upcoming songs: ${list}`);
   });
 
-  // NOW PLAYING COMMAND
+  // NOW PLAYING
   bot.command("nowplaying", {
     description: "Show current song",
     aliases: ["np"],
@@ -235,7 +225,7 @@ async function startImvuBot() {
     console.error(
       "IMVU ERROR:",
       source?.name,
-      error.message
+      error
     );
   });
 
@@ -248,15 +238,14 @@ async function startImvuBot() {
 
   const { joined, failed } = await bot.joinAll([roomId]);
 
-  console.log("Rooms joined:", joined.length);
-  console.log("Rooms failed:", failed.length);
+  console.log("ROOMS JOINED:", joined.length);
+  console.log("ROOMS FAILED:", failed.length);
 
-  if (failed.length > 0) {
-    console.error("Room join failed:", failed);
+  if (failed.length) {
+    console.error("ROOM JOIN FAILURES:", failed);
   }
 
   return bot;
 }
 
 module.exports = startImvuBot;
-          
