@@ -15,9 +15,7 @@ async function startImvuBot() {
   const client = new Client();
 
   console.log("Starting IMVU login...");
-
   await client.login(username, password);
-
   console.log("IMVU LOGIN SUCCESSFUL");
 
   const bot = new Bot({ client });
@@ -29,39 +27,34 @@ async function startImvuBot() {
       participant?.username;
 
     console.log("JOIN DETECTED:", joinedUsername);
-    console.log("ROOM:", room.name, room.id);
 
-    if (!joinedUsername) {
-      console.log("WELCOME: USERNAME MISSING");
-      return;
-    }
+    if (!joinedUsername) return;
 
-    if (
-      joinedUsername.toLowerCase() === username.toLowerCase()
-    ) {
+    if (joinedUsername.toLowerCase() === username.toLowerCase()) {
       return;
     }
 
     try {
-      console.log("SENDING WELCOME THROUGH ROOM SESSION...");
+      // Wait for the join event to settle
+      await new Promise(resolve => setTimeout(resolve, 2000));
 
-      await room.session.send(
-        `Oyeee ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️`
-      );
+      const welcome =
+        `Oyeee @${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️ 🎀`;
 
-      console.log("WELCOME SESSION SEND COMPLETED:", joinedUsername);
+      console.log("SENDING WELCOME:", joinedUsername);
 
+      await room.say(welcome);
+
+      console.log("WELCOME SENT:", joinedUsername);
     } catch (error) {
-      console.error("WELCOME SESSION SEND FAILED:", error);
+      console.error("WELCOME ERROR:", error);
     }
   });
 
-  // RANDOM WISH
   function randomWish(messages) {
     return messages[Math.floor(Math.random() * messages.length)];
   }
 
-  // ROMANTIC MESSAGES
   const romanticMessages = [
     "💕 Two hearts, one beautiful story! Stay together, lovebirds!",
     "🥹 May you always be each other's favourite notification!",
@@ -80,7 +73,6 @@ async function startImvuBot() {
     "👑 The cutest duo deserves all the happiness!"
   ];
 
-  // FLIRTY MESSAGES
   const flirtyMessages = [
     "😏 Ohooo! The chemistry is LOUD!",
     "🔥 Someone's stealing hearts today!",
@@ -222,11 +214,7 @@ async function startImvuBot() {
 
   // ERROR HANDLING
   bot.on("error", (error, source) => {
-    console.error(
-      "IMVU ERROR:",
-      source?.name,
-      error
-    );
+    console.error("IMVU ERROR:", source?.name, error);
   });
 
   bot.on("commandError", (error) => {
@@ -249,3 +237,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
+    
