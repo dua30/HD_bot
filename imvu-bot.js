@@ -24,12 +24,27 @@ async function startImvuBot() {
 
   const bot = new Bot({ client });
 
-  // ROOM RADIO
   let radioWatch = null;
   let radioBusy = false;
+  let roomRadio = null;
+
+  function sameStreamEndpoint(a, b) {
+    try {
+      const first = new URL(a);
+      const second = new URL(b);
+
+      return (
+        first.origin === second.origin &&
+        first.pathname === second.pathname
+      );
+    } catch {
+      return a === b;
+    }
+  }
 
   async function setupRadio() {
     if (radioBusy) return;
+
     radioBusy = true;
 
     try {
@@ -42,7 +57,12 @@ async function startImvuBot() {
         throw new Error("This room does not have a RoomRadio.");
       }
 
-      if (radio.stationUrl !== stationUrl) {
+      roomRadio = radio;
+
+      if (
+        !radio.stationUrl ||
+        !sameStreamEndpoint(radio.stationUrl, stationUrl)
+      ) {
         await radio.setStation(stationUrl, "HD Bot Radio");
         console.log("RADIO STATION SET:", stationUrl);
       }
@@ -55,24 +75,34 @@ async function startImvuBot() {
       }
 
       if (!radioWatch) {
-        radioWatch = await radio.watch();
+        try {
+          radioWatch = await radio.watch();
 
-        radioWatch.on("invalidate", async () => {
-          try {
-            await radio.refresh();
+          radioWatch.on("invalidate", async () => {
+            try {
+              await radio.refresh();
 
-            if (radio.stationUrl !== stationUrl) {
-              await radio.setStation(stationUrl, "HD Bot Radio");
+              if (!radio.stationUrl) {
+                await radio.setStation(
+                  stationUrl,
+                  "HD Bot Radio"
+                );
+              }
+
+              if (!radio.playing) {
+                await radio.start();
+                console.log("RADIO AUTO RECOVERED");
+              }
+            } catch (error) {
+              console.error(
+                "RADIO RECOVERY ERROR:",
+                error.message
+              );
             }
-
-            if (!radio.playing) {
-              await radio.start();
-              console.log("RADIO AUTO RECOVERED");
-            }
-          } catch (error) {
-            console.error("RADIO RECOVERY ERROR:", error.message);
-          }
-        });
+          });
+        } catch (error) {
+          console.error("RADIO WATCH ERROR:", error.message);
+        }
       }
 
     } catch (error) {
@@ -221,7 +251,9 @@ async function startImvuBot() {
       );
     } catch (error) {
       console.error("PLAY ERROR:", error);
-      await ctx.reply("Song nahi mila ya music service unavailable hai.");
+      await ctx.reply(
+        "Song nahi mila ya music service unavailable hai."
+      );
     }
   });
 
@@ -231,8 +263,44 @@ async function startImvuBot() {
     sources: ["room"],
     cooldown: 5000
   }, async (ctx) => {
-    player.skip();
-    await ctx.reply("Skipping song... ⏭️");
+    try {
+      player.skip();
+
+      if (!roomRadio) {
+        const roomResource = await client.rooms.fetch(roomId);
+        roomRadio = await roomResource.radio();
+      }
+
+      if (!roomRadio) {
+        throw new Error("Room radio not available");
+      }
+
+      const freshUrl = new URL(stationUrl);
+      freshUrl.searchParams.set(
+        "refresh",
+        Date.now().toString()
+      );
+
+      await roomRadio.setStation(
+        freshUrl.toString(),
+        "HD Bot Radio"
+      );
+
+      if (!roomRadio.playing) {
+        await roomRadio.start();
+      }
+
+      console.log(
+        "RADIO STREAM REFRESHED:",
+        freshUrl.toString()
+      );
+
+      await ctx.reply("Skipping song... ⏭️");
+
+    } catch (error) {
+      console.error("SKIP ERROR:", error);
+      await ctx.reply("Skip error! Please try again.");
+    }
   });
 
   // QUEUE
@@ -308,4 +376,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
-  
+    
