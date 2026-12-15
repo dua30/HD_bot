@@ -17,6 +17,8 @@ let playbackId = 0;
 let controller = null;
 let ffmpeg = null;
 
+const MAX_BUFFER = 512 * 1024;
+
 function readQueue() {
   try {
     const data = JSON.parse(fs.readFileSync(playlistFile, "utf8"));
@@ -64,8 +66,7 @@ async function addToQueue(query, requestedBy = "Unknown") {
   const results = await searchSongs(query);
   if (!results.length) throw new Error("Song not found");
 
-  const found = results[0];
-  const song = { ...found, requestedBy };
+  const song = { ...results[0], requestedBy };
 
   queue.push(song);
   saveQueue();
@@ -81,10 +82,24 @@ function broadcast(chunk, id) {
   if (id !== playbackId) return;
 
   for (const res of listeners) {
-    if (!res.destroyed && res.writable) {
-      if (!res.write(chunk)) {
-        // Node stream handles backpressure internally.
-      }
+    if (res.destroyed || !res.writable) {
+      listeners.delete(res);
+      continue;
+    }
+
+    if (res.writableLength > MAX_BUFFER) {
+      console.log("SLOW RADIO CONNECTION: disconnecting buffered listener");
+      listeners.delete(res);
+      res.destroy();
+      continue;
+    }
+
+    const accepted = res.write(chunk);
+
+    if (!accepted && res.writableLength > MAX_BUFFER) {
+      console.log("RADIO BUFFER LIMIT REACHED");
+      listeners.delete(res);
+      res.destroy();
     }
   }
 }
@@ -112,6 +127,7 @@ async function playSong(song, id) {
     const proc = spawn(ffmpegPath, [
       "-hide_banner",
       "-loglevel", "error",
+      "-fflags", "nobuffer",
       "-i", "pipe:0",
       "-vn",
       "-ac", "2",
@@ -134,6 +150,7 @@ async function playSong(song, id) {
     proc.stdin.on("error", () => {});
 
     const input = Readable.fromWeb(response.body);
+
     input.on("error", error => {
       if (id === playbackId) {
         console.error("AUDIO INPUT ERROR:", error.message);
@@ -256,4 +273,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-        
+      
