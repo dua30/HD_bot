@@ -12,7 +12,7 @@ const JIOSAAVN_API =
 
 let queue = readQueue();
 let current = null;
-let listeners = new Set();
+const listeners = new Set();
 
 let starting = false;
 let playbackId = 0;
@@ -114,32 +114,47 @@ function clearRecentAudio() {
   recentAudioBytes = 0;
 }
 
+function removeListener(res) {
+  if (listeners.delete(res)) {
+    console.log("RADIO DISCONNECTED:", listeners.size);
+  }
+}
+
 function broadcast(chunk, id) {
   if (id !== playbackId) return;
 
   rememberAudio(chunk);
 
   for (const res of listeners) {
-    if (res.destroyed || !res.writable) {
-      listeners.delete(res);
+    if (res.destroyed || res.writableEnded || !res.writable) {
+      removeListener(res);
       continue;
     }
 
+    // Disconnect a client that is falling too far behind.
     if (res.writableLength > 1024 * 1024) {
       res.destroy();
-      listeners.delete(res);
+      removeListener(res);
       continue;
     }
 
-    res.write(chunk);
+    try {
+      res.write(chunk);
+    } catch {
+      res.destroy();
+      removeListener(res);
+    }
   }
 }
 
 async function playSong(song, id) {
   const abort = new AbortController();
-  controller = abort;
-
   let proc = null;
+  let input = null;
+
+  if (id !== playbackId) return;
+
+  controller = abort;
 
   try {
     console.log("STARTING:", song.title);
@@ -179,6 +194,11 @@ async function playSong(song, id) {
       "pipe:1"
     ]);
 
+    if (id !== playbackId) {
+      proc.kill("SIGKILL");
+      return;
+    }
+
     ffmpeg = proc;
 
     proc.stdout.on("data", chunk => {
@@ -191,10 +211,10 @@ async function playSong(song, id) {
 
     proc.stdin.on("error", () => {});
 
-    const input = Readable.fromWeb(response.body);
+    input = Readable.fromWeb(response.body);
 
     input.on("error", error => {
-      if (id === playbackId) {
+      if (id === playbackId && error.name !== "AbortError") {
         console.error("AUDIO INPUT ERROR:", error.message);
       }
 
@@ -222,18 +242,24 @@ async function playSong(song, id) {
     }
 
   } catch (error) {
-    if (error.name !== "AbortError" && id === playbackId) {
+    if (id === playbackId && error.name !== "AbortError") {
       console.error("PLAYBACK ERROR:", error.message);
 
       if ((song.retries || 0) < 2) {
         song.retries = (song.retries || 0) + 1;
         queue.unshift(song);
         saveQueue();
+
         console.log("RETRYING SONG:", song.title, song.retries);
       }
     }
 
   } finally {
+    if (input && !input.destroyed) {
+      input.destroy();
+    }
+
+    // An older song must never clear the newer song's state.
     if (id === playbackId) {
       current = null;
       controller = null;
@@ -273,6 +299,7 @@ function skip() {
   const oldController = controller;
   const oldProcess = ffmpeg;
 
+  // Invalidate the previous playback before stopping it.
   playbackId++;
 
   current = null;
@@ -280,7 +307,6 @@ function skip() {
   ffmpeg = null;
   starting = false;
 
-  // Do not send previous song's buffered frames to new listeners.
   clearRecentAudio();
 
   if (oldController) {
@@ -315,21 +341,22 @@ function attachStream(res) {
 
   listeners.add(res);
 
+  res.on("close", () => removeListener(res));
+  res.on("error", () => removeListener(res));
+
   for (const chunk of recentAudio) {
-    if (res.destroyed) break;
-    res.write(chunk);
+    if (res.destroyed || !res.writable) break;
+
+    try {
+      res.write(chunk);
+    } catch {
+      res.destroy();
+      removeListener(res);
+      break;
+    }
   }
 
   console.log("RADIO CONNECTED:", listeners.size);
-
-  res.on("close", () => {
-    listeners.delete(res);
-    console.log("RADIO DISCONNECTED:", listeners.size);
-  });
-
-  res.on("error", () => {
-    listeners.delete(res);
-  });
 
   playNext();
 }
@@ -356,4 +383,4 @@ module.exports = {
   getNowPlaying,
   getListenerCount
 };
-      
+    
