@@ -1,6 +1,9 @@
 
 const fs = require("fs");
 const path = require("path");
+const { spawn } = require("child_process");
+const { Readable } = require("stream");
+const ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
 
 const playlistFile = path.join(__dirname, "playlist.json");
 
@@ -9,14 +12,18 @@ const JIOSAAVN_API =
 
 let queue = readQueue();
 let current = null;
-let controller = null;
 let listeners = new Set();
+
 let starting = false;
 let playbackId = 0;
+let controller = null;
+let ffmpeg = null;
 
 function readQueue() {
   try {
-    const data = JSON.parse(fs.readFileSync(playlistFile, "utf8"));
+    const data = JSON.parse(
+      fs.readFileSync(playlistFile, "utf8")
+    );
     return Array.isArray(data) ? data : [];
   } catch {
     return [];
@@ -24,7 +31,10 @@ function readQueue() {
 }
 
 function saveQueue() {
-  fs.writeFileSync(playlistFile, JSON.stringify(queue, null, 2));
+  fs.writeFileSync(
+    playlistFile,
+    JSON.stringify(queue, null, 2)
+  );
 }
 
 async function searchSongs(query) {
@@ -35,29 +45,30 @@ async function searchSongs(query) {
   );
 
   if (!response.ok) {
-    throw new Error("JioSaavn error: " + response.status);
+    throw new Error("Music search failed: " + response.status);
   }
 
   const json = await response.json();
 
   if (!json.success || !Array.isArray(json.data?.results)) {
-    throw new Error("Invalid JioSaavn response");
+    throw new Error("Invalid music search response");
   }
 
   return json.data.results.map(song => {
     const urls = song.downloadUrl || [];
     const audio =
-      urls.find(x => x.quality === "160kbps") || urls[0];
+      urls.find(x => x.quality === "160kbps") ||
+      urls[urls.length - 1];
 
     return {
-      _id: song.id,
-      songName: song.name,
+      id: song.id,
+      title: song.name,
       singer:
-        song.artists?.primary?.map(a => a.name).join(", ") || "Unknown",
-      url: audio?.url,
-      source: "jiosaavn"
+        song.artists?.primary?.map(a => a.name).join(", ") ||
+        "Unknown",
+      url: audio?.url
     };
-  }).filter(song => song.songName && song.url);
+  }).filter(song => song.title && song.url);
 }
 
 async function addToQueue(query, requestedBy = "Unknown") {
@@ -67,25 +78,25 @@ async function addToQueue(query, requestedBy = "Unknown") {
     throw new Error("Song not found");
   }
 
-  const song = results[0];
+  const found = results[0];
 
-  const item = {
-    id: song._id,
-    title: song.songName,
-    singer: song.singer,
-    url: song.url,
-    source: "jiosaavn",
+  const song = {
+    id: found.id,
+    title: found.title,
+    singer: found.singer,
+    url: found.url,
     requestedBy
   };
 
-  queue.push(item);
+  queue.push(song);
   saveQueue();
 
-  console.log("ADDED:", item.title);
+  console.log("ADDED TO QUEUE:", song.title);
+  console.log("QUEUE LENGTH:", queue.length);
 
   playNext();
 
-  return item;
+  return song;
 }
 
 function broadcast(chunk) {
@@ -93,7 +104,7 @@ function broadcast(chunk) {
     if (!res.destroyed && res.writable) {
       try {
         res.write(chunk);
-      } catch {
+      } catch (error) {
         listeners.delete(res);
       }
     }
@@ -101,60 +112,100 @@ function broadcast(chunk) {
 }
 
 async function playSong(song, id) {
-  const abortController = new AbortController();
-  controller = abortController;
+  const abort = new AbortController();
+  controller = abort;
 
   try {
     console.log("STARTING:", song.title);
 
-    if (!song.url) {
-      throw new Error("Audio URL missing");
-    }
-
     const response = await fetch(song.url, {
-      signal: abortController.signal,
+      signal: abort.signal,
       headers: {
         "User-Agent": "Mozilla/5.0"
       }
     });
 
     if (!response.ok || !response.body) {
-      throw new Error("Audio stream error: " + response.status);
+      throw new Error("Audio download failed: " + response.status);
     }
 
     console.log(
-      "AUDIO TYPE:",
+      "SOURCE AUDIO TYPE:",
       response.headers.get("content-type")
     );
 
-    const reader = response.body.getReader();
+    const process = spawn(ffmpegPath, [
+      "-hide_banner",
+      "-loglevel", "error",
+      "-i", "pipe:0",
+      "-vn",
+      "-ac", "2",
+      "-ar", "44100",
+      "-b:a", "128k",
+      "-codec:a", "libmp3lame",
+      "-f", "mp3",
+      "pipe:1"
+    ]);
 
-    while (true) {
-      const { done, value } = await reader.read();
+    ffmpeg = process;
 
-      if (done || id !== playbackId) break;
+    process.stdout.on("data", chunk => {
+      if (id === playbackId) {
+        broadcast(chunk);
+      }
+    });
 
-      broadcast(Buffer.from(value));
-    }
+    process.stderr.on("data", data => {
+      console.error("FFMPEG:", data.toString().trim());
+    });
+
+    process.stdin.on("error", () => {});
+
+    const input = Readable.fromWeb(response.body);
+    input.on("error", error => {
+      console.error("AUDIO INPUT ERROR:", error.message);
+      process.kill();
+    });
+
+    input.pipe(process.stdin);
+
+    await new Promise((resolve, reject) => {
+      process.once("error", reject);
+
+      process.once("close", (code) => {
+        if (code === 0 || id !== playbackId) {
+          resolve();
+        } else {
+          reject(new Error("FFmpeg exited with code " + code));
+        }
+      });
+    });
 
     console.log("FINISHED:", song.title);
 
   } catch (error) {
-    if (error.name !== "AbortError") {
+    if (error.name !== "AbortError" && id === playbackId) {
       console.error("PLAYBACK ERROR:", error.message);
     }
   } finally {
     if (id === playbackId) {
       current = null;
       controller = null;
+      ffmpeg = null;
       starting = false;
+
       setImmediate(playNext);
     }
   }
 }
 
 function playNext() {
-  if (current || starting || !queue.length || !listeners.size) {
+  if (current || starting || queue.length === 0) {
+    return;
+  }
+
+  if (listeners.size === 0) {
+    console.log("Waiting for radio connection...");
     return;
   }
 
@@ -165,21 +216,31 @@ function playNext() {
   starting = true;
 
   const id = ++playbackId;
+
   playSong(song, id);
 }
 
 function skip() {
+  console.log("SKIP REQUESTED");
+
   playbackId++;
 
   if (controller) {
     controller.abort();
   }
 
-  controller = null;
+  if (ffmpeg) {
+    try {
+      ffmpeg.kill("SIGKILL");
+    } catch {}
+  }
+
   current = null;
+  controller = null;
+  ffmpeg = null;
   starting = false;
 
-  playNext();
+  setImmediate(playNext);
 }
 
 function attachStream(res) {
@@ -196,7 +257,7 @@ function attachStream(res) {
 
   res.on("close", () => {
     listeners.delete(res);
-    console.log("RADIO DISCONNECTED");
+    console.log("RADIO DISCONNECTED:", listeners.size);
   });
 
   res.on("error", () => {
@@ -223,4 +284,4 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-  
+                          
