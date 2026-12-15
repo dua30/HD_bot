@@ -19,7 +19,6 @@ let playbackId = 0;
 let controller = null;
 let ffmpeg = null;
 
-// Recent MP3 data helps new listeners initialize their decoder.
 let recentAudio = [];
 let recentAudioBytes = 0;
 const MAX_RECENT_BYTES = 24 * 1024;
@@ -110,6 +109,11 @@ function rememberAudio(chunk) {
   }
 }
 
+function clearRecentAudio() {
+  recentAudio = [];
+  recentAudioBytes = 0;
+}
+
 function broadcast(chunk, id) {
   if (id !== playbackId) return;
 
@@ -121,7 +125,6 @@ function broadcast(chunk, id) {
       continue;
     }
 
-    // Remove slow connections rather than allowing unlimited buffering.
     if (res.writableLength > 1024 * 1024) {
       res.destroy();
       listeners.delete(res);
@@ -214,13 +217,14 @@ async function playSong(song, id) {
       });
     });
 
-    console.log("FINISHED:", song.title);
+    if (id === playbackId) {
+      console.log("FINISHED:", song.title);
+    }
 
   } catch (error) {
     if (error.name !== "AbortError" && id === playbackId) {
       console.error("PLAYBACK ERROR:", error.message);
 
-      // Retry temporary source failures twice.
       if ((song.retries || 0) < 2) {
         song.retries = (song.retries || 0) + 1;
         queue.unshift(song);
@@ -246,7 +250,6 @@ function playNext() {
     return;
   }
 
-  // Playback does not depend on listeners being connected.
   const song = queue.shift();
   saveQueue();
 
@@ -270,13 +273,15 @@ function skip() {
   const oldController = controller;
   const oldProcess = ffmpeg;
 
-  // Invalidate callbacks from the old song.
   playbackId++;
 
   current = null;
   controller = null;
   ffmpeg = null;
   starting = false;
+
+  // Do not send previous song's buffered frames to new listeners.
+  clearRecentAudio();
 
   if (oldController) {
     oldController.abort();
@@ -310,7 +315,6 @@ function attachStream(res) {
 
   listeners.add(res);
 
-  // Give a new listener recent MP3 frames to initialize playback.
   for (const chunk of recentAudio) {
     if (res.destroyed) break;
     res.write(chunk);
@@ -327,7 +331,6 @@ function attachStream(res) {
     listeners.delete(res);
   });
 
-  // Do not start a second audio process for a new listener.
   playNext();
 }
 
@@ -353,4 +356,4 @@ module.exports = {
   getNowPlaying,
   getListenerCount
 };
-        
+      
