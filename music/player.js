@@ -13,10 +13,16 @@ const JIOSAAVN_API =
 let queue = readQueue();
 let current = null;
 let listeners = new Set();
+
 let starting = false;
 let playbackId = 0;
 let controller = null;
 let ffmpeg = null;
+
+// Recent MP3 data helps new listeners initialize their decoder.
+let recentAudio = [];
+let recentAudioBytes = 0;
+const MAX_RECENT_BYTES = 24 * 1024;
 
 function readQueue() {
   try {
@@ -28,7 +34,11 @@ function readQueue() {
 }
 
 function saveQueue() {
-  fs.writeFileSync(playlistFile, JSON.stringify(queue, null, 2));
+  try {
+    fs.writeFileSync(playlistFile, JSON.stringify(queue, null, 2));
+  } catch (error) {
+    console.error("QUEUE SAVE ERROR:", error.message);
+  }
 }
 
 async function searchSongs(query) {
@@ -75,7 +85,8 @@ async function addToQueue(query, requestedBy = "Unknown") {
 
   const song = {
     ...results[0],
-    requestedBy
+    requestedBy,
+    retries: 0
   };
 
   queue.push(song);
@@ -89,19 +100,43 @@ async function addToQueue(query, requestedBy = "Unknown") {
   return song;
 }
 
+function rememberAudio(chunk) {
+  recentAudio.push(chunk);
+  recentAudioBytes += chunk.length;
+
+  while (recentAudioBytes > MAX_RECENT_BYTES && recentAudio.length) {
+    const first = recentAudio.shift();
+    recentAudioBytes -= first.length;
+  }
+}
+
 function broadcast(chunk, id) {
   if (id !== playbackId) return;
 
+  rememberAudio(chunk);
+
   for (const res of listeners) {
-    if (!res.destroyed && res.writable) {
-      res.write(chunk);
+    if (res.destroyed || !res.writable) {
+      listeners.delete(res);
+      continue;
     }
+
+    // Remove slow connections rather than allowing unlimited buffering.
+    if (res.writableLength > 1024 * 1024) {
+      res.destroy();
+      listeners.delete(res);
+      continue;
+    }
+
+    res.write(chunk);
   }
 }
 
 async function playSong(song, id) {
   const abort = new AbortController();
   controller = abort;
+
+  let proc = null;
 
   try {
     console.log("STARTING:", song.title);
@@ -114,9 +149,12 @@ async function playSong(song, id) {
     });
 
     if (!response.ok || !response.body) {
-      throw new Error(
-        "Audio download failed: " + response.status
-      );
+      throw new Error("Audio download failed: " + response.status);
+    }
+
+    if (id !== playbackId) {
+      await response.body.cancel().catch(() => {});
+      return;
     }
 
     console.log(
@@ -124,9 +162,7 @@ async function playSong(song, id) {
       response.headers.get("content-type")
     );
 
-    if (id !== playbackId) return;
-
-    const proc = spawn(ffmpegPath, [
+    proc = spawn(ffmpegPath, [
       "-hide_banner",
       "-loglevel", "error",
       "-i", "pipe:0",
@@ -159,7 +195,9 @@ async function playSong(song, id) {
         console.error("AUDIO INPUT ERROR:", error.message);
       }
 
-      proc.kill("SIGKILL");
+      if (proc && !proc.killed) {
+        proc.kill("SIGKILL");
+      }
     });
 
     input.pipe(proc.stdin);
@@ -171,9 +209,7 @@ async function playSong(song, id) {
         if (code === 0 || id !== playbackId) {
           resolve();
         } else {
-          reject(
-            new Error("FFmpeg exited with code " + code)
-          );
+          reject(new Error("FFmpeg exited with code " + code));
         }
       });
     });
@@ -181,11 +217,16 @@ async function playSong(song, id) {
     console.log("FINISHED:", song.title);
 
   } catch (error) {
-    if (
-      error.name !== "AbortError" &&
-      id === playbackId
-    ) {
+    if (error.name !== "AbortError" && id === playbackId) {
       console.error("PLAYBACK ERROR:", error.message);
+
+      // Retry temporary source failures twice.
+      if ((song.retries || 0) < 2) {
+        song.retries = (song.retries || 0) + 1;
+        queue.unshift(song);
+        saveQueue();
+        console.log("RETRYING SONG:", song.title, song.retries);
+      }
     }
 
   } finally {
@@ -205,11 +246,7 @@ function playNext() {
     return;
   }
 
-  if (listeners.size === 0) {
-    console.log("Waiting for radio connection...");
-    return;
-  }
-
+  // Playback does not depend on listeners being connected.
   const song = queue.shift();
   saveQueue();
 
@@ -233,6 +270,7 @@ function skip() {
   const oldController = controller;
   const oldProcess = ffmpeg;
 
+  // Invalidate callbacks from the old song.
   playbackId++;
 
   current = null;
@@ -266,10 +304,17 @@ function attachStream(res) {
   );
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Content-Type-Options", "nosniff");
 
   res.flushHeaders();
 
   listeners.add(res);
+
+  // Give a new listener recent MP3 frames to initialize playback.
+  for (const chunk of recentAudio) {
+    if (res.destroyed) break;
+    res.write(chunk);
+  }
 
   console.log("RADIO CONNECTED:", listeners.size);
 
@@ -282,6 +327,7 @@ function attachStream(res) {
     listeners.delete(res);
   });
 
+  // Do not start a second audio process for a new listener.
   playNext();
 }
 
@@ -293,6 +339,10 @@ function getNowPlaying() {
   return current;
 }
 
+function getListenerCount() {
+  return listeners.size;
+}
+
 module.exports = {
   searchSongs,
   addToQueue,
@@ -300,5 +350,7 @@ module.exports = {
   playNext,
   attachStream,
   getQueue,
-  getNowPlaying
+  getNowPlaying,
+  getListenerCount
 };
+        
