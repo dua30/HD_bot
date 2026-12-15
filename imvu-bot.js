@@ -113,7 +113,7 @@ async function startImvuBot() {
   }
 
   // AUTOMATIC WELCOME
-  bot.on("participantJoin", async (participant, room) => {
+  bot.on("participantJoin", (participant, room) => {
     const joinedUsername =
       participant?.user?.username ||
       participant?.username;
@@ -122,28 +122,46 @@ async function startImvuBot() {
 
     if (!joinedUsername) return;
 
-    if (joinedUsername.toLowerCase() === username.toLowerCase()) {
+    if (
+      joinedUsername.toLowerCase() === username.toLowerCase()
+    ) {
       return;
     }
 
-    try {
-      await new Promise(resolve => setTimeout(resolve, 2000));
+    const welcome =
+      `Oyeee @${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️ 🎀`;
 
-      const welcome =
-        `Oyeee @${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️ 🎀`;
+    setTimeout(() => {
+      Promise.resolve()
+        .then(() => {
+          console.log("SENDING WELCOME:", joinedUsername);
 
-      console.log("SENDING WELCOME:", joinedUsername);
+          if (!room || typeof room.say !== "function") {
+            throw new Error("Room chat method is unavailable");
+          }
 
-      await room.say(welcome);
-
-      console.log("WELCOME SENT:", joinedUsername);
-    } catch (error) {
-      console.error("WELCOME ERROR:", error);
-    }
+          return room.say(welcome);
+        })
+        .then(() => {
+          console.log(
+            "WELCOME SEND COMPLETED:",
+            joinedUsername
+          );
+        })
+        .catch(error => {
+          console.error(
+            "WELCOME ERROR:",
+            joinedUsername,
+            error
+          );
+        });
+    }, 2000);
   });
 
   function randomWish(messages) {
-    return messages[Math.floor(Math.random() * messages.length)];
+    return messages[
+      Math.floor(Math.random() * messages.length)
+    ];
   }
 
   const romanticMessages = [
@@ -251,13 +269,14 @@ async function startImvuBot() {
       );
     } catch (error) {
       console.error("PLAY ERROR:", error);
+
       await ctx.reply(
         "Song nahi mila ya music service unavailable hai."
       );
     }
   });
 
-  // SKIP - KEEP THE SAME RADIO URL
+  // SKIP
   bot.command("skip", {
     description: "Skip current song",
     sources: ["room"],
@@ -269,6 +288,7 @@ async function startImvuBot() {
       await ctx.reply("Skipping song... ⏭️");
     } catch (error) {
       console.error("SKIP ERROR:", error);
+
       await ctx.reply("Skip error! Please try again.");
     }
   });
@@ -346,4 +366,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
-                
+    
