@@ -6,6 +6,7 @@ const { Readable } = require("stream");
 const ffmpegPath = require("@ffmpeg-installer/ffmpeg").path;
 
 const playlistFile = path.join(__dirname, "playlist.json");
+
 const JIOSAAVN_API =
   "https://jiosaavn-api.jhimank49.workers.dev/api/search/songs";
 
@@ -16,8 +17,6 @@ let starting = false;
 let playbackId = 0;
 let controller = null;
 let ffmpeg = null;
-
-const MAX_BUFFER = 512 * 1024;
 
 function readQueue() {
   try {
@@ -39,7 +38,9 @@ async function searchSongs(query) {
     `${JIOSAAVN_API}?query=${encodeURIComponent(query)}&page=0&limit=10`
   );
 
-  if (!response.ok) throw new Error("Music search failed: " + response.status);
+  if (!response.ok) {
+    throw new Error("Music search failed: " + response.status);
+  }
 
   const json = await response.json();
 
@@ -49,6 +50,7 @@ async function searchSongs(query) {
 
   return json.data.results.map(song => {
     const urls = song.downloadUrl || [];
+
     const audio =
       urls.find(x => x.quality === "160kbps") ||
       urls[urls.length - 1];
@@ -56,7 +58,9 @@ async function searchSongs(query) {
     return {
       id: song.id,
       title: song.name,
-      singer: song.artists?.primary?.map(a => a.name).join(", ") || "Unknown",
+      singer:
+        song.artists?.primary?.map(a => a.name).join(", ") ||
+        "Unknown",
       url: audio?.url
     };
   }).filter(song => song.title && song.url);
@@ -64,9 +68,15 @@ async function searchSongs(query) {
 
 async function addToQueue(query, requestedBy = "Unknown") {
   const results = await searchSongs(query);
-  if (!results.length) throw new Error("Song not found");
 
-  const song = { ...results[0], requestedBy };
+  if (!results.length) {
+    throw new Error("Song not found");
+  }
+
+  const song = {
+    ...results[0],
+    requestedBy
+  };
 
   queue.push(song);
   saveQueue();
@@ -75,6 +85,7 @@ async function addToQueue(query, requestedBy = "Unknown") {
   console.log("QUEUE LENGTH:", queue.length);
 
   playNext();
+
   return song;
 }
 
@@ -82,24 +93,8 @@ function broadcast(chunk, id) {
   if (id !== playbackId) return;
 
   for (const res of listeners) {
-    if (res.destroyed || !res.writable) {
-      listeners.delete(res);
-      continue;
-    }
-
-    if (res.writableLength > MAX_BUFFER) {
-      console.log("SLOW RADIO CONNECTION: disconnecting buffered listener");
-      listeners.delete(res);
-      res.destroy();
-      continue;
-    }
-
-    const accepted = res.write(chunk);
-
-    if (!accepted && res.writableLength > MAX_BUFFER) {
-      console.log("RADIO BUFFER LIMIT REACHED");
-      listeners.delete(res);
-      res.destroy();
+    if (!res.destroyed && res.writable) {
+      res.write(chunk);
     }
   }
 }
@@ -113,21 +108,27 @@ async function playSong(song, id) {
 
     const response = await fetch(song.url, {
       signal: abort.signal,
-      headers: { "User-Agent": "Mozilla/5.0" }
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      }
     });
 
     if (!response.ok || !response.body) {
-      throw new Error("Audio download failed: " + response.status);
+      throw new Error(
+        "Audio download failed: " + response.status
+      );
     }
 
-    console.log("SOURCE AUDIO TYPE:", response.headers.get("content-type"));
+    console.log(
+      "SOURCE AUDIO TYPE:",
+      response.headers.get("content-type")
+    );
 
     if (id !== playbackId) return;
 
     const proc = spawn(ffmpegPath, [
       "-hide_banner",
       "-loglevel", "error",
-      "-fflags", "nobuffer",
       "-i", "pipe:0",
       "-vn",
       "-ac", "2",
@@ -141,7 +142,9 @@ async function playSong(song, id) {
 
     ffmpeg = proc;
 
-    proc.stdout.on("data", chunk => broadcast(chunk, id));
+    proc.stdout.on("data", chunk => {
+      broadcast(chunk, id);
+    });
 
     proc.stderr.on("data", data => {
       console.error("FFMPEG:", data.toString().trim());
@@ -155,6 +158,7 @@ async function playSong(song, id) {
       if (id === playbackId) {
         console.error("AUDIO INPUT ERROR:", error.message);
       }
+
       proc.kill("SIGKILL");
     });
 
@@ -162,31 +166,44 @@ async function playSong(song, id) {
 
     await new Promise((resolve, reject) => {
       proc.once("error", reject);
+
       proc.once("close", code => {
-        if (code === 0 || id !== playbackId) resolve();
-        else reject(new Error("FFmpeg exited with code " + code));
+        if (code === 0 || id !== playbackId) {
+          resolve();
+        } else {
+          reject(
+            new Error("FFmpeg exited with code " + code)
+          );
+        }
       });
     });
 
     console.log("FINISHED:", song.title);
 
   } catch (error) {
-    if (error.name !== "AbortError" && id === playbackId) {
+    if (
+      error.name !== "AbortError" &&
+      id === playbackId
+    ) {
       console.error("PLAYBACK ERROR:", error.message);
     }
+
   } finally {
     if (id === playbackId) {
       current = null;
       controller = null;
       ffmpeg = null;
       starting = false;
+
       setImmediate(playNext);
     }
   }
 }
 
 function playNext() {
-  if (current || starting || queue.length === 0) return;
+  if (current || starting || queue.length === 0) {
+    return;
+  }
 
   if (listeners.size === 0) {
     console.log("Waiting for radio connection...");
@@ -200,6 +217,7 @@ function playNext() {
   starting = true;
 
   const id = ++playbackId;
+
   playSong(song, id);
 }
 
@@ -222,7 +240,9 @@ function skip() {
   ffmpeg = null;
   starting = false;
 
-  if (oldController) oldController.abort();
+  if (oldController) {
+    oldController.abort();
+  }
 
   if (oldProcess) {
     try {
@@ -232,18 +252,25 @@ function skip() {
   }
 
   console.log("SKIPPED. NEXT SONG STARTING...");
+
   setImmediate(playNext);
 }
 
 function attachStream(res) {
   res.statusCode = 200;
+
   res.setHeader("Content-Type", "audio/mpeg");
-  res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+  res.setHeader(
+    "Cache-Control",
+    "no-cache, no-store, no-transform"
+  );
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Connection", "keep-alive");
+
   res.flushHeaders();
 
   listeners.add(res);
+
   console.log("RADIO CONNECTED:", listeners.size);
 
   res.on("close", () => {
@@ -251,7 +278,9 @@ function attachStream(res) {
     console.log("RADIO DISCONNECTED:", listeners.size);
   });
 
-  res.on("error", () => listeners.delete(res));
+  res.on("error", () => {
+    listeners.delete(res);
+  });
 
   playNext();
 }
@@ -273,4 +302,3 @@ module.exports = {
   getQueue,
   getNowPlaying
 };
-      
