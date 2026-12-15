@@ -48,7 +48,7 @@ async function startImvuBot() {
     description: "Play a song",
     usage: "<song name>",
     sources: ["room"],
-    cooldown: 5000
+    cooldown: 1000
   }, async (ctx) => {
     const query = ctx.argText.trim();
 
