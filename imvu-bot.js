@@ -13,9 +13,7 @@ async function startImvuBot() {
   console.log("Room ID loaded:", !!roomId);
 
   if (!username || !password || !roomId) {
-    throw new Error(
-      "IMVU settings are missing in Render Environment"
-    );
+    throw new Error("IMVU settings are missing in Render Environment");
   }
 
   const client = new Client();
@@ -40,30 +38,111 @@ async function startImvuBot() {
 
   const bot = new Bot({ client });
 
-  // AUTOMATIC WELCOME MESSAGE
+  // AUTOMATIC WELCOME
   bot.on("participantJoin", (participant, room) => {
     const joinedUsername = participant.user?.username;
 
-    if (!joinedUsername || joinedUsername === username) {
-      return;
-    }
-
-    const welcomeMessage =
-      `Oyeee ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️\n🎀`;
+    if (!joinedUsername || joinedUsername === username) return;
 
     console.log("NEW MEMBER:", joinedUsername);
 
-    void room.say(welcomeMessage).catch(error => {
+    void room.say(
+      `Oyeee ${joinedUsername}! 😍 Finally you're here! Welcome to the family! ❤️\n🎀`
+    ).catch(error => {
       console.error("WELCOME ERROR:", error.message);
     });
   });
 
-  // PING COMMAND
+  // ROMANTIC WISHES
+  const romanticMessages = [
+    "💕 Two hearts, one beautiful story! Stay together, lovebirds!",
+    "🥹 May you always be each other's favourite notification!",
+    "✨ A little love, a little magic... that's you two!",
+    "💗 Together looks beautiful on you both!",
+    "❤️ Wishing you endless smiles and beautiful memories!",
+    "🌹 Some connections are simply magical!",
+    "💞 Keep choosing each other every single day!",
+    "🥰 You two make love look so beautiful!",
+    "💖 May your bond grow stronger every day!",
+    "🦋 A beautiful pair deserves a beautiful forever!",
+    "😘 Sending lots of love to this lovely duo!",
+    "🌸 May your story always have happy chapters!",
+    "💓 Two souls, one sweet connection!",
+    "💕 Keep smiling and keep loving!",
+    "👑 The cutest duo deserves all the happiness!"
+  ];
+
+  // FLIRTY WISHES
+  const flirtyMessages = [
+    "😏 Ohooo! The chemistry is LOUD!",
+    "🔥 Someone's stealing hearts today!",
+    "😘 Stop being this cute, lovebirds!",
+    "😉 That smile says everything!",
+    "💋 Somebody is definitely blushing!",
+    "😜 Is it getting hot in here or is it just you two?",
+    "❤️‍🔥 This chemistry deserves an award!",
+    "🤭 Ohooo, someone has a favourite person!",
+    "😍 The flirting game is strong!",
+    "😏 We see those sparks flying!",
+    "💘 Someone's heart is in trouble!",
+    "🔥 You two are giving serious couple vibes!",
+    "😉 Keep flirting, we're watching!",
+    "💋 Too much cuteness in one place!",
+    "🥵 Somebody call the fire department!"
+  ];
+
+  function randomWish(messages) {
+    return messages[Math.floor(Math.random() * messages.length)];
+  }
+
+  // ROMANTIC COMMAND: !R username1 username2
+  bot.command("R", {
+    description: "Send a romantic wish to two people",
+    usage: "<username1> <username2>",
+    sources: ["room"],
+    cooldown: 5000
+  }, async (ctx) => {
+    const names = ctx.argText.trim().split(/\s+/);
+
+    if (names.length !== 2 || !names[0] || !names[1]) {
+      return ctx.reply("Usage: !R username1 username2 💕");
+    }
+
+    const [name1, name2] = names;
+    const wish = randomWish(romanticMessages);
+
+    await ctx.reply(
+      `💞 @${name1} & @${name2} — ${wish}`
+    );
+  });
+
+  // FLIRTY COMMAND: !F username1 username2
+  bot.command("F", {
+    description: "Send a flirty wish to two people",
+    usage: "<username1> <username2>",
+    sources: ["room"],
+    cooldown: 5000
+  }, async (ctx) => {
+    const names = ctx.argText.trim().split(/\s+/);
+
+    if (names.length !== 2 || !names[0] || !names[1]) {
+      return ctx.reply("Usage: !F username1 username2 😏");
+    }
+
+    const [name1, name2] = names;
+    const wish = randomWish(flirtyMessages);
+
+    await ctx.reply(
+      `😏 @${name1} & @${name2} — ${wish}`
+    );
+  });
+
+  // PING
   bot.command("ping", (ctx) => {
     return ctx.reply("HD Bot is online! ❤️");
   });
 
-  // PLAY COMMAND
+  // PLAY
   bot.command("play", {
     description: "Play a song",
     usage: "<song name>",
@@ -87,14 +166,11 @@ async function startImvuBot() {
       );
     } catch (error) {
       console.error("PLAY ERROR:", error.message);
-
-      await ctx.reply(
-        "Song nahi mila ya music service unavailable hai."
-      );
+      await ctx.reply("Song nahi mila ya music service unavailable hai.");
     }
   });
 
-  // SKIP COMMAND
+  // SKIP
   bot.command("skip", {
     description: "Skip current song",
     sources: ["room"],
@@ -104,7 +180,7 @@ async function startImvuBot() {
     await ctx.reply("Skipping song... ⏭️");
   });
 
-  // QUEUE COMMAND
+  // QUEUE
   bot.command("queue", {
     description: "Show upcoming songs",
     sources: ["room"],
@@ -118,15 +194,13 @@ async function startImvuBot() {
 
     const list = songs
       .slice(0, 5)
-      .map((song, index) =>
-        `${index + 1}. ${song.title}`
-      )
+      .map((song, index) => `${index + 1}. ${song.title}`)
       .join(" | ");
 
     await ctx.reply(`Upcoming songs: ${list}`);
   });
 
-  // NOW PLAYING COMMAND
+  // NOW PLAYING
   bot.command("nowplaying", {
     description: "Show current song",
     aliases: ["np"],
@@ -172,4 +246,4 @@ async function startImvuBot() {
 }
 
 module.exports = startImvuBot;
-      
+    
