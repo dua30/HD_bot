@@ -21,11 +21,16 @@ let ffmpeg = null;
 
 let recentAudio = [];
 let recentAudioBytes = 0;
+
+// Small buffer to avoid excessive playback delay
 const MAX_RECENT_BYTES = 24 * 1024;
+const MAX_LISTENER_BUFFER = 4 * 1024 * 1024;
 
 function readQueue() {
   try {
-    const data = JSON.parse(fs.readFileSync(playlistFile, "utf8"));
+    const data = JSON.parse(
+      fs.readFileSync(playlistFile, "utf8")
+    );
     return Array.isArray(data) ? data : [];
   } catch {
     return [];
@@ -34,7 +39,10 @@ function readQueue() {
 
 function saveQueue() {
   try {
-    fs.writeFileSync(playlistFile, JSON.stringify(queue, null, 2));
+    fs.writeFileSync(
+      playlistFile,
+      JSON.stringify(queue, null, 2)
+    );
   } catch (error) {
     console.error("QUEUE SAVE ERROR:", error.message);
   }
@@ -103,7 +111,10 @@ function rememberAudio(chunk) {
   recentAudio.push(chunk);
   recentAudioBytes += chunk.length;
 
-  while (recentAudioBytes > MAX_RECENT_BYTES && recentAudio.length) {
+  while (
+    recentAudioBytes > MAX_RECENT_BYTES &&
+    recentAudio.length > 1
+  ) {
     const first = recentAudio.shift();
     recentAudioBytes -= first.length;
   }
@@ -118,8 +129,8 @@ function removeListener(res) {
   if (listeners.delete(res)) {
     console.log("RADIO DISCONNECTED:", listeners.size);
   }
-}
-
+  }
+    
 function broadcast(chunk, id) {
   if (id !== playbackId) return;
 
@@ -131,8 +142,8 @@ function broadcast(chunk, id) {
       continue;
     }
 
-    // Disconnect a client that is falling too far behind.
-    if (res.writableLength > 1024 * 1024) {
+    if (res.writableLength > MAX_LISTENER_BUFFER) {
+      console.log("SLOW RADIO LISTENER REMOVED");
       res.destroy();
       removeListener(res);
       continue;
@@ -140,7 +151,8 @@ function broadcast(chunk, id) {
 
     try {
       res.write(chunk);
-    } catch {
+    } catch (error) {
+      console.error("RADIO WRITE ERROR:", error.message);
       res.destroy();
       removeListener(res);
     }
@@ -194,11 +206,6 @@ async function playSong(song, id) {
       "pipe:1"
     ]);
 
-    if (id !== playbackId) {
-      proc.kill("SIGKILL");
-      return;
-    }
-
     ffmpeg = proc;
 
     proc.stdout.on("data", chunk => {
@@ -250,7 +257,7 @@ async function playSong(song, id) {
         queue.unshift(song);
         saveQueue();
 
-        console.log("RETRYING SONG:", song.title, song.retries);
+        console.log("RETRYING SONG:", song.title);
       }
     }
 
@@ -259,7 +266,6 @@ async function playSong(song, id) {
       input.destroy();
     }
 
-    // An older song must never clear the newer song's state.
     if (id === playbackId) {
       current = null;
       controller = null;
@@ -269,8 +275,8 @@ async function playSong(song, id) {
       setImmediate(playNext);
     }
   }
-}
-
+          }
+    
 function playNext() {
   if (current || starting || queue.length === 0) {
     return;
@@ -291,7 +297,6 @@ function skip() {
   console.log("SKIP REQUESTED");
 
   if (!current && !starting) {
-    console.log("No active song to skip.");
     playNext();
     return;
   }
@@ -299,7 +304,6 @@ function skip() {
   const oldController = controller;
   const oldProcess = ffmpeg;
 
-  // Invalidate the previous playback before stopping it.
   playbackId++;
 
   current = null;
@@ -383,4 +387,3 @@ module.exports = {
   getNowPlaying,
   getListenerCount
 };
-    
